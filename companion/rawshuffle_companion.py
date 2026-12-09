@@ -3,6 +3,7 @@
 RawShuffle Windows Background Hotkeys Helper (Native Messaging Host)
 - Zero third-party dependencies (uses only Python 3 standard library + Windows user32.dll).
 - NOT a keylogger: calls Windows RegisterHotKey for ONLY the 4 configured shortcuts.
+- Supports live hotkey updates from the RawShuffle popup without restarting.
 - Zero internet connections, zero telemetry, runs only while browser has the toggle ON.
 """
 import ctypes
@@ -20,6 +21,7 @@ MOD_WIN = 0x0008
 MOD_NOREPEAT = 0x4000
 WM_HOTKEY = 0x0312
 WM_QUIT = 0x0012
+WM_RELOAD_HOTKEYS = 0x8001  # WM_APP + 1
 
 CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
 
@@ -41,6 +43,7 @@ ACTION_IDS = {
 }
 
 write_lock = threading.Lock()
+config_lock = threading.Lock()
 
 def send_native_message(obj):
     encoded = json.dumps(obj).encode("utf-8")
@@ -130,9 +133,11 @@ def main():
                 if msg is None:
                     break
                 if msg.get("type") == "update-hotkeys" and isinstance(msg.get("hotkeys"), dict):
-                    hotkeys.update(msg["hotkeys"])
-                    save_config(hotkeys)
-                    send_native_message({"type": "status", "saved": True})
+                    with config_lock:
+                        hotkeys.update(msg["hotkeys"])
+                        save_config(hotkeys)
+                    # Signal main message-loop thread to re-register hotkeys immediately
+                    user32.PostThreadMessageW(main_thread_id, WM_RELOAD_HOTKEYS, 0, 0)
             except Exception:
                 break
         user32.PostThreadMessageW(main_thread_id, WM_QUIT, 0, 0)
@@ -145,6 +150,11 @@ def main():
             action = ACTION_IDS.get(msg.wParam)
             if action:
                 send_native_message({"action": action})
+        elif msg.message == WM_RELOAD_HOTKEYS:
+            with config_lock:
+                snapshot = dict(hotkeys)
+            register_all(snapshot)
+            send_native_message({"type": "status", "connected": True, "saved": True, "hotkeys": snapshot})
         user32.TranslateMessage(ctypes.byref(msg))
         user32.DispatchMessageW(ctypes.byref(msg))
 
