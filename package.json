@@ -1,0 +1,9 @@
+{
+  "name": "rawshuffle",
+  "version": "1.0.6",
+  "description": "True unbiased random shuffle for YouTube playlists of any size (Chrome & Firefox)",
+  "scripts": {
+    "build": "node scripts/build.js"
+  },
+  "license": "MIT"
+}

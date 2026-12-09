@@ -1,0 +1,99 @@
+{
+  "manifest_version": 3,
+  "name": "RawShuffle \u2014 True Random YouTube Playlist Shuffle",
+  "short_name": "RawShuffle",
+  "version": "1.0.6",
+  "description": "True unbiased random shuffle for YouTube playlists of any size. Bypasses YouTube's biased shuffle with instant skipping, autoplay, optional lava lamp randomness, and global hotkeys.",
+  "permissions": [
+    "storage",
+    "tabs"
+  ],
+  "optional_permissions": [
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "https://www.youtube.com/*",
+    "https://music.youtube.com/*",
+    "https://csprng.xyz/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "RawShuffle \u2014 True YouTube Shuffle",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://music.youtube.com/*"
+      ],
+      "js": [
+        "rng.js",
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "page-bridge.js"
+      ],
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://music.youtube.com/*"
+      ]
+    }
+  ],
+  "commands": {
+    "prev-track": {
+      "suggested_key": {
+        "default": "Alt+Shift+Left"
+      },
+      "global": true,
+      "description": "RawShuffle: Previous shuffled track (works unfocused)"
+    },
+    "toggle-pause": {
+      "suggested_key": {
+        "default": "Alt+Shift+Down"
+      },
+      "global": true,
+      "description": "RawShuffle: Play / Pause YouTube (works unfocused)"
+    },
+    "next-track": {
+      "suggested_key": {
+        "default": "Alt+Shift+Right"
+      },
+      "global": true,
+      "description": "RawShuffle: Next true-random track (works unfocused)"
+    },
+    "toggle-shuffle": {
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      },
+      "global": true,
+      "description": "RawShuffle: Toggle RawShuffle ON / OFF"
+    }
+  }
+}

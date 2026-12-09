@@ -1,0 +1,154 @@
+param(
+    [string]$ChromeExtensionId = ""
+)
+
+$ErrorActionPreference = "Stop"
+$HostName = "com.rawshuffle.companion"
+$SourceDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$InstallDir = Join-Path $env:LOCALAPPDATA "RawShuffle-Hotkeys"
+
+Write-Host "============================================================" -ForegroundColor Cyan
+Write-Host "  RawShuffle: Windows Background Hotkeys Setup" -ForegroundColor Cyan
+Write-Host "  Enables Alt+F5 (Prev), Alt+F6 (Pause), Alt+F7 (Next)" -ForegroundColor Gray
+Write-Host "  anywhere on Windows (even while minimized or gaming)" -ForegroundColor Gray
+Write-Host "============================================================" -ForegroundColor Cyan
+Write-Host ""
+
+function Find-Python3 {
+    # 1. Try Windows Python Launcher (py -3)
+    $pyLauncher = Get-Command py -ErrorAction SilentlyContinue
+    if ($pyLauncher) {
+        try {
+            $exe = (& py -3 -c "import sys; print(sys.executable)" 2>$null).Trim()
+            if ($exe -and (Test-Path $exe) -and ($exe -notlike "*WindowsApps*")) {
+                return $exe
+            }
+        } catch {}
+    }
+
+    # 2. Try python / python3 on PATH (ignoring Microsoft Store stub)
+    foreach ($cmdName in @("python", "python3")) {
+        $cmd = Get-Command $cmdName -ErrorAction SilentlyContinue
+        if ($cmd -and $cmd.Source -and ($cmd.Source -notlike "*WindowsApps*")) {
+            try {
+                $ver = (& $cmd.Source --version 2>&1)
+                if ($ver -match "Python 3\.") {
+                    return $cmd.Source
+                }
+            } catch {}
+        }
+    }
+
+    # 3. Scan standard Windows Python 3 install directories directly
+    $searchGlobs = @(
+        "$env:LOCALAPPDATA\Programs\Python\Python3*\python.exe",
+        "$env:ProgramFiles\Python3*\python.exe",
+        "C:\Python3*\python.exe"
+    )
+    foreach ($glob in $searchGlobs) {
+        $found = Get-ChildItem -Path $glob -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+        if ($found) {
+            return $found.FullName
+        }
+    }
+
+    return $null
+}
+
+Write-Host "Checking for Python 3..." -ForegroundColor Cyan
+$PythonExe = Find-Python3
+
+if (-not $PythonExe) {
+    Write-Host "[!] Python 3 was not found on your PC." -ForegroundColor Yellow
+    Write-Host "    Installing Python 3.12 automatically via winget..." -ForegroundColor Cyan
+    & winget install --id Python.Python.3.12 -e --source winget --accept-package-agreements --accept-source-agreements
+    $PythonExe = Find-Python3
+}
+
+if (-not $PythonExe) {
+    Write-Host "[ERROR] Could not locate Python 3 after installation." -ForegroundColor Red
+    Write-Host "Please install Python 3 from https://www.python.org/downloads/ (check 'Add Python to PATH') and run this installer again." -ForegroundColor Yellow
+    exit 1
+}
+
+Write-Host "[OK] Using Python 3 at: $PythonExe" -ForegroundColor Green
+Write-Host ""
+
+# Copy helper files into tidy Windows AppData location (%LOCALAPPDATA%\RawShuffle-Hotkeys)
+Write-Host "Installing helper files to: $InstallDir" -ForegroundColor Cyan
+New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+
+$FilesToCopy = @(
+    "rawshuffle_companion.py",
+    "config.json",
+    "Uninstall-Windows-Hotkeys.bat",
+    "uninstall_windows.ps1",
+    "README.md"
+)
+foreach ($f in $FilesToCopy) {
+    $srcFile = Join-Path $SourceDir $f
+    $dstFile = Join-Path $InstallDir $f
+    # Preserve existing user config.json if upgrading
+    if ($f -eq "config.json" -and (Test-Path $dstFile)) { continue }
+    if (Test-Path $srcFile) {
+        Copy-Item -Path $srcFile -Destination $dstFile -Force
+    }
+}
+
+# Write run_companion.bat using the exact full path to python.exe (works even if not on PATH)
+$BatPath = Join-Path $InstallDir "run_companion.bat"
+$BatContent = "@echo off`r`n`"$PythonExe`" `"%~dp0rawshuffle_companion.py`"`r`n"
+Set-Content -Path $BatPath -Value $BatContent -Encoding ASCII
+
+# 1. Register Firefox Native Messaging Host (fixed extension ID — automatic)
+$FirefoxManifestPath = Join-Path $InstallDir "com.rawshuffle.companion.firefox.json"
+$FirefoxManifest = @{
+    name = $HostName
+    description = "RawShuffle Windows Background Hotkeys Helper"
+    path = $BatPath
+    type = "stdio"
+    allowed_extensions = @("rawshuffle@zekeyo.github.io")
+} | ConvertTo-Json -Depth 4
+Set-Content -Path $FirefoxManifestPath -Value $FirefoxManifest -Encoding UTF8
+
+$FirefoxReg = "HKCU:\Software\Mozilla\NativeMessagingHosts\$HostName"
+New-Item -Path $FirefoxReg -Force | Out-Null
+Set-ItemProperty -Path $FirefoxReg -Name "(Default)" -Value $FirefoxManifestPath
+Write-Host "[OK] Firefox Background Hotkeys registered!" -ForegroundColor Green
+
+# 2. Register Chrome Native Messaging Host (optional)
+Write-Host ""
+if (-not $ChromeExtensionId) {
+    Write-Host "Using Chrome, Edge, or Brave? Paste your RawShuffle Extension ID below" -ForegroundColor Cyan
+    Write-Host "(Find it at chrome://extensions -> RawShuffle -> ID). Press Enter to skip:" -ForegroundColor Gray
+    $ChromeExtensionId = Read-Host "Chrome Extension ID"
+}
+
+if ($ChromeExtensionId) {
+    $ChromeManifestPath = Join-Path $InstallDir "com.rawshuffle.companion.chrome.json"
+    $ChromeManifest = @{
+        name = $HostName
+        description = "RawShuffle Windows Background Hotkeys Helper"
+        path = $BatPath
+        type = "stdio"
+        allowed_origins = @("chrome-extension://$ChromeExtensionId/")
+    } | ConvertTo-Json -Depth 4
+    Set-Content -Path $ChromeManifestPath -Value $ChromeManifest -Encoding UTF8
+
+    $ChromeReg = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$HostName"
+    New-Item -Path $ChromeReg -Force | Out-Null
+    Set-ItemProperty -Path $ChromeReg -Name "(Default)" -Value $ChromeManifestPath
+    Write-Host "[OK] Chrome Background Hotkeys registered!" -ForegroundColor Green
+}
+
+Write-Host ""
+Write-Host "============================================================" -ForegroundColor Green
+Write-Host "  ALL DONE!" -ForegroundColor Green
+Write-Host "  Installed cleanly to: $InstallDir" -ForegroundColor White
+Write-Host "  (You can now safely delete the unzipped Downloads folder.)" -ForegroundColor Gray
+Write-Host ""
+Write-Host "  Next step:" -ForegroundColor Green
+Write-Host "  1. Click the RawShuffle icon in your browser toolbar." -ForegroundColor White
+Write-Host "  2. Turn ON 'Windows Background Hotkeys' and click Allow." -ForegroundColor White
+Write-Host "  3. Try Alt+F5 (Prev), Alt+F6 (Pause), Alt+F7 (Next)!" -ForegroundColor White
+Write-Host "============================================================" -ForegroundColor Green

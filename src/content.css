@@ -1,0 +1,116 @@
+#rawshuffle-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0 4px 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-family: "Roboto", "Inter", system-ui, -apple-system, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  transition: all 0.18s ease;
+  box-sizing: border-box;
+  width: 100%;
+}
+
+#rawshuffle-bar.rawshuffle-floating {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  width: auto;
+  z-index: 99999;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+#rawshuffle-bar.is-active {
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.7);
+  color: #a7f3d0;
+}
+
+#rawshuffle-bar.is-inactive {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #e5e7eb;
+}
+
+#rawshuffle-bar .rs-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 2px 0;
+  text-align: left;
+}
+
+#rawshuffle-bar .rs-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #10b981;
+  color: #052e16;
+  font-size: 11px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+#rawshuffle-bar .rs-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #6b7280;
+  flex-shrink: 0;
+}
+
+#rawshuffle-bar .rs-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#rawshuffle-bar .rs-icon-btn {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #ffffff;
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+#rawshuffle-bar .rs-icon-btn:hover {
+  background: rgba(16, 185, 129, 0.4);
+}
+
+#rawshuffle-toast {
+  position: fixed;
+  bottom: 72px;
+  right: 20px;
+  background: #111827;
+  color: #a7f3d0;
+  border: 1px solid #10b981;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-family: system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  z-index: 100000;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(8px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+#rawshuffle-toast.show {
+  opacity: 1;
+  transform: translateY(0);
+}

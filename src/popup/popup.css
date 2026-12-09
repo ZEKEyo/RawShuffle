@@ -1,0 +1,175 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  width: 348px;
+  background: #0f172a;
+  color: #f8fafc;
+  font-family: "Inter", system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+}
+
+.container {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.logo { width: 30px; height: 30px; border-radius: 7px; }
+
+h1 { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
+.subtitle { font-size: 11px; color: #94a3b8; }
+
+.pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+.pill-on { background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid #10b981; }
+.pill-off { background: rgba(148, 163, 184, 0.15); color: #94a3b8; border: 1px solid #334155; }
+
+.banner {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #1e293b;
+  background: #1e293b;
+}
+.banner-active {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.65);
+}
+.banner-title { font-weight: 700; font-size: 12.5px; color: #e2e8f0; }
+.banner-active .banner-title { color: #6ee7b7; }
+.banner-meta { font-size: 11px; color: #94a3b8; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.primary-controls { display: flex; flex-direction: column; gap: 8px; }
+.transport { display: grid; grid-template-columns: 1fr 1.2fr 1fr; gap: 6px; }
+
+.btn {
+  border: none;
+  border-radius: 8px;
+  padding: 9px 10px;
+  font-weight: 600;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: transform 0.08s ease, background 0.15s ease;
+}
+.btn:active { transform: scale(0.98); }
+
+.btn-primary {
+  background: #10b981;
+  color: #052e16;
+}
+.btn-primary:hover { background: #34d399; }
+.btn-primary.is-on {
+  background: #ef4444;
+  color: #ffffff;
+}
+.btn-primary.is-on:hover { background: #f87171; }
+
+.btn-secondary {
+  background: #1e293b;
+  color: #e2e8f0;
+  border: 1px solid #334155;
+}
+.btn-secondary:hover { background: #334155; }
+
+.card {
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.setting-title { font-weight: 600; font-size: 12.5px; color: #f1f5f9; }
+.setting-desc { font-size: 11px; color: #94a3b8; margin-top: 2px; line-height: 1.35; }
+.micro-meta { font-size: 10.5px; color: #64748b; }
+
+.divider { height: 1px; background: #334155; margin: 2px 0; }
+
+.section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.link-btn {
+  background: none;
+  border: none;
+  color: #38bdf8;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.link-btn:hover { text-decoration: underline; }
+
+.hotkeys-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+}
+.hotkey-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #cbd5e1;
+}
+kbd {
+  background: #0f172a;
+  border: 1px solid #475569;
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  color: #38bdf8;
+}
+
+.switch { position: relative; display: inline-block; width: 38px; height: 22px; flex-shrink: 0; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.slider {
+  position: absolute; cursor: pointer; inset: 0;
+  background: #475569; border-radius: 999px; transition: 0.2s;
+}
+.slider:before {
+  content: ""; position: absolute; height: 16px; width: 16px;
+  left: 3px; bottom: 3px; background: white; border-radius: 50%; transition: 0.2s;
+}
+input:checked + .slider { background: #10b981; }
+input:checked + .slider:before { transform: translateX(16px); }
+
+.footer {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #64748b;
+}
+.footer a { color: #38bdf8; text-decoration: none; }
+.footer a:hover { text-decoration: underline; }
+
+.inline-link { color: #38bdf8; text-decoration: none; }
+.inline-link:hover { text-decoration: underline; }
+.footer-right { display: inline-flex; align-items: center; gap: 6px; }

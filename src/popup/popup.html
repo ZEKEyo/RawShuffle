@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RawShuffle</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="brand">
+        <img src="../icons/icon-active-32.png" alt="RawShuffle" class="logo" />
+        <div>
+          <h1>RawShuffle</h1>
+          <p class="subtitle">True Random YouTube Shuffle</p>
+        </div>
+      </div>
+      <span id="status-pill" class="pill pill-off">OFF</span>
+    </header>
+
+    <section id="takeover-banner" class="banner banner-idle">
+      <div id="takeover-title" class="banner-title">Open a YouTube playlist</div>
+      <div id="takeover-meta" class="banner-meta">Waiting for a playlist…</div>
+    </section>
+
+    <section class="primary-controls">
+      <button id="btn-shuffle-toggle" class="btn btn-primary">Turn On RawShuffle</button>
+      <div class="transport">
+        <button id="btn-prev" class="btn btn-secondary" title="Previous Shuffled Song">⏮ Prev</button>
+        <button id="btn-pause" class="btn btn-secondary" title="Play / Pause">⏯ Play/Pause</button>
+        <button id="btn-next" class="btn btn-secondary" title="Next Random Song">Next ⏭</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Auto-Disable YouTube Shuffle</div>
+          <div class="setting-desc">Automatically turns off YouTube's built-in shuffle so it can't take over your playlist.</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="opt-auto-disable-yt" checked />
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Reduce Session Repeats</div>
+          <div class="setting-desc">Makes songs you already heard this session much less likely to play again. Leave off for pure random.</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="opt-reduce-repeats" />
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Lava Lamp Randomness</div>
+          <div class="setting-desc">Mixes in extra randomness from Cloudflare's famous wall of lava lamps. Instantly falls back to your PC if offline.</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="opt-lavarand" />
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div id="lava-status" class="micro-meta">Using your device's built-in true random generator</div>
+    </section>
+
+    <section class="card">
+      <div class="section-header">
+        <span class="setting-title">Keyboard Shortcuts</span>
+        <button id="btn-edit-shortcuts" class="link-btn">Edit Keybinds</button>
+      </div>
+      <div id="hotkeys-list" class="hotkeys-list"></div>
+
+      <div class="divider"></div>
+
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Windows Background Hotkeys</div>
+          <div class="setting-desc">Lets you use Alt+F5, Alt+F6, and Alt+F7 anywhere on Windows—even while gaming or minimized.</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="opt-companion" />
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div id="companion-status" class="micro-meta">Optional — <a href="../onboarding/welcome.html#windows-hotkeys" target="_blank" class="inline-link">see setup guide here</a></div>
+    </section>
+
+    <footer class="footer">
+      <a href="../onboarding/welcome.html" target="_blank">Setup Guide</a>
+      <div class="footer-right">
+        <a href="https://github.com/ZEKEyo/RawShuffle" target="_blank">GitHub</a>
+        <span>·</span>
+        <span>v1.0.6</span>
+      </div>
+    </footer>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

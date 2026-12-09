@@ -1,0 +1,104 @@
+{
+  "manifest_version": 3,
+  "name": "RawShuffle \u2014 True Random YouTube Playlist Shuffle",
+  "short_name": "RawShuffle",
+  "version": "1.0.6",
+  "description": "True unbiased random shuffle for YouTube playlists of any size. Bypasses YouTube's biased shuffle with instant skipping, autoplay, optional lava lamp randomness, and hotkeys.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "rawshuffle@zekeyo.github.io",
+      "strict_min_version": "121.0"
+    }
+  },
+  "permissions": [
+    "storage",
+    "tabs"
+  ],
+  "optional_permissions": [
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "https://www.youtube.com/*",
+    "https://music.youtube.com/*",
+    "https://csprng.xyz/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ],
+    "type": "module"
+  },
+  "action": {
+    "default_area": "navbar",
+    "default_title": "RawShuffle \u2014 True YouTube Shuffle",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://music.youtube.com/*"
+      ],
+      "js": [
+        "rng.js",
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "page-bridge.js"
+      ],
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://music.youtube.com/*"
+      ]
+    }
+  ],
+  "commands": {
+    "prev-track": {
+      "suggested_key": {
+        "default": "Alt+F5"
+      },
+      "description": "RawShuffle: Previous shuffled track"
+    },
+    "toggle-pause": {
+      "suggested_key": {
+        "default": "Alt+F6"
+      },
+      "description": "RawShuffle: Play / Pause YouTube"
+    },
+    "next-track": {
+      "suggested_key": {
+        "default": "Alt+F7"
+      },
+      "description": "RawShuffle: Next true-random track"
+    },
+    "toggle-shuffle": {
+      "suggested_key": {
+        "default": "Alt+F8"
+      },
+      "description": "RawShuffle: Toggle RawShuffle ON / OFF"
+    }
+  }
+}

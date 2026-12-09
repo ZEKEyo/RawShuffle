@@ -1,0 +1,6 @@
+dist/
+*.zip
+node_modules/
+companion/com.rawshuffle.companion.chrome.json
+companion/com.rawshuffle.companion.firefox.json
+__pycache__/

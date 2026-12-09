@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Welcome to RawShuffle</title>
+  <style>
+    body {
+      margin: 0; padding: 36px 20px;
+      background: #0f172a; color: #f8fafc;
+      font-family: "Inter", system-ui, -apple-system, sans-serif;
+      display: flex; justify-content: center;
+    }
+    .card {
+      max-width: 740px; width: 100%;
+      background: #1e293b; border: 1px solid #334155;
+      border-radius: 16px; padding: 32px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.4);
+    }
+    h1 { margin: 0 0 8px 0; font-size: 28px; color: #34d399; }
+    h3 { margin: 14px 0 6px 0; font-size: 14.5px; color: #e2e8f0; }
+    p, li { color: #cbd5e1; line-height: 1.6; }
+    ol, ul { padding-left: 20px; margin: 8px 0; }
+    .step {
+      background: #0f172a; border: 1px solid #334155;
+      border-radius: 12px; padding: 18px 20px; margin-top: 18px;
+    }
+    .step h2 { margin: 0 0 8px 0; font-size: 16.5px; color: #f8fafc; }
+    kbd, code {
+      background: #1e293b; border: 1px solid #475569;
+      padding: 2px 7px; border-radius: 6px;
+      font-family: ui-monospace, monospace; color: #38bdf8;
+      font-size: 12.5px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0;
+      font-size: 13px;
+    }
+    th, td {
+      border: 1px solid #334155;
+      padding: 10px 12px;
+      text-align: left;
+      vertical-align: top;
+      color: #cbd5e1;
+      line-height: 1.5;
+    }
+    th {
+      background: #1e293b;
+      color: #f8fafc;
+      font-weight: 600;
+    }
+    .tip { color: #94a3b8; font-size: 13px; margin-top: 8px; }
+    .safe-box {
+      border-color: rgba(16, 185, 129, 0.45);
+      background: rgba(16, 185, 129, 0.06);
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Welcome to RawShuffle</h1>
+    <p>True unbiased random shuffle for YouTube playlists of any size—no 50-song limit, no algorithm bias, and instant song switching.</p>
+
+    <div class="step">
+      <h2>1. Pin RawShuffle to your Toolbar</h2>
+      <p><strong>Firefox:</strong> Automatically pinned to your toolbar when installed.</p>
+      <p><strong>Chrome / Edge / Brave:</strong> Click the <strong>Extensions puzzle icon (🧩)</strong> in the top-right corner of your browser, then click the <strong>Pin (📌)</strong> icon next to <strong>RawShuffle</strong>.</p>
+      <p class="tip">When active on any playlist, you will see <strong>✓ RawShuffle is Active</strong> right inside YouTube's playlist header.</p>
+    </div>
+
+    <div class="step">
+      <h2>2. Built-in Keyboard Shortcuts</h2>
+      <p><strong>Chrome / Edge / Brave (works even when minimized):</strong> <kbd>Alt+Shift+Left</kbd> (Previous), <kbd>Alt+Shift+Down</kbd> (Play/Pause), <kbd>Alt+Shift+Right</kbd> (Next). Change them anytime at <code>chrome://extensions/shortcuts</code>.</p>
+      <p><strong>Firefox (works while Firefox is focused):</strong> <kbd>Alt+F5</kbd> (Previous), <kbd>Alt+F6</kbd> (Play/Pause), <kbd>Alt+F7</kbd> (Next).</p>
+    </div>
+
+    <div class="step" id="windows-hotkeys">
+      <h2>3. Optional: Windows Background Hotkeys (<kbd>Alt+F5</kbd> / <kbd>Alt+F6</kbd> / <kbd>Alt+F7</kbd> Everywhere)</h2>
+      <h3>Why does this need a separate download?</h3>
+      <p>Browser extensions live inside a strict security sandbox and cannot listen to your keyboard outside the browser unless the browser allows it:</p>
+      <ul>
+        <li><strong>Firefox:</strong> Blocks extensions from using <em>any</em> shortcuts when the browser is minimized or unfocused.</li>
+        <li><strong>Chrome / Edge / Brave:</strong> Allows background shortcuts natively, but blocks extensions from binding <code>F1</code>–<code>F12</code> keys (like <code>Alt+F5</code>, <code>Alt+F6</code>, <code>Alt+F7</code>).</li>
+      </ul>
+
+      <h3>Do I need to install the Windows helper?</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Browser</th>
+            <th>Built-in Background Hotkeys (No Download)</th>
+            <th>Need the Windows Helper?</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Chrome / Edge / Brave</strong></td>
+            <td><strong>Yes</strong> — <kbd>Alt+Shift+Left</kbd>, <kbd>Alt+Shift+Down</kbd>, <kbd>Alt+Shift+Right</kbd> work unfocused out of the box.</td>
+            <td><strong>Optional.</strong> Only install it if you specifically want <kbd>Alt+F5</kbd> / <kbd>Alt+F6</kbd> / <kbd>Alt+F7</kbd> (or other <code>F1</code>–<code>F12</code> keys) in the background.</td>
+          </tr>
+          <tr>
+            <td><strong>Firefox</strong></td>
+            <td><strong>No</strong> — <kbd>Alt+F5</kbd> / <kbd>Alt+F6</kbd> / <kbd>Alt+F7</kbd> only work while Firefox is the active window.</td>
+            <td><strong>Yes</strong>, if you want shortcuts to work while minimized or in another app/game.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>Easy 3-Step Install (Takes 30 Seconds)</h3>
+      <ol>
+        <li>Download and unzip <code>rawshuffle-windows-companion.zip</code> from the RawShuffle GitHub Releases page.</li>
+        <li>Double-click <code>Install-Windows-Hotkeys.bat</code>. It automatically installs cleanly to <code>%LOCALAPPDATA%\RawShuffle-Hotkeys</code> (no Administrator password required), so you can safely delete the unzipped Downloads folder afterward.</li>
+        <li>Click the <strong>RawShuffle</strong> toolbar icon and turn <strong>Windows Background Hotkeys</strong> ON.</li>
+      </ol>
+      <p class="tip">To change the keys later, open <code>config.json</code> in Notepad, edit the shortcuts, and flip the switch off and back on.</p>
+    </div>
+
+    <div class="step safe-box">
+      <h2>Security &amp; How the Windows Hotkeys Helper Works</h2>
+      <ul>
+        <li><strong>Not a keylogger:</strong> Uses Windows' built-in <code>RegisterHotKey</code> feature, which only listens for the 4 specific shortcuts you configure. Windows never sends any other keystrokes to the script.</li>
+        <li><strong>What the .bat file does:</strong> Checks that Python 3 is installed, creates a tiny local config file, and adds one user-only Windows registry entry (<code>HKCU</code>) so your browser knows where to find the helper. It never asks for Administrator privileges.</li>
+        <li><strong>Zero internet &amp; zero third-party packages:</strong> Runs 100% offline using only Python's built-in tools and talks strictly to your browser over a local pipe.</li>
+        <li><strong>No always-on background service:</strong> Starts only when your browser opens with the switch ON, and closes automatically the moment you close your browser or turn the switch OFF.</li>
+        <li><strong>1-click uninstall:</strong> Double-click <code>Uninstall-Windows-Hotkeys.bat</code> (inside <code>%LOCALAPPDATA%\RawShuffle-Hotkeys</code>) to remove both the registry links and the entire installed folder.</li>
+      </ul>
+    </div>
+
+    <div class="step" id="supported-platforms">
+      <h2>Supported Browsers &amp; Websites</h2>
+      <p>RawShuffle currently focuses on giving YouTube a rock-solid true random shuffle, with more browsers and music platforms planned for the future.</p>
+
+      <h3>Browsers</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Browser</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Google Chrome, Edge, Brave, Opera, Vivaldi</strong></td>
+            <td>✓ Supported now</td>
+          </tr>
+          <tr>
+            <td><strong>Mozilla Firefox</strong></td>
+            <td>✓ Supported now</td>
+          </tr>
+          <tr>
+            <td><strong>Safari &amp; additional browsers</strong></td>
+            <td>Planned (Roadmap)</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>Websites</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Website</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>YouTube</strong> (<code>youtube.com</code>) &amp; <strong>YouTube Music</strong></td>
+            <td>✓ Supported now</td>
+          </tr>
+          <tr>
+            <td><strong>Spotify Web, SoundCloud &amp; more</strong></td>
+            <td>Planned (Roadmap)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p class="tip" style="text-align:center; margin-top:24px;">
+      RawShuffle v1.0.6 · <a href="https://github.com/ZEKEyo/RawShuffle" target="_blank" style="color:#38bdf8; text-decoration:none;">View Source &amp; Releases on GitHub</a>
+    </p>
+  </div>
+</body>
+</html>
