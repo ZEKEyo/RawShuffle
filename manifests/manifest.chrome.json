@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "RawShuffle \u2014 True Random YouTube Shuffle",
   "short_name": "RawShuffle",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "description": "True unbiased random shuffle for YouTube playlists of any size. Full playlist indexing, instant skipping, autoplay, and hotkeys.",
   "permissions": [
     "storage",
