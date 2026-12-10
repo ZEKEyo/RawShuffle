@@ -803,25 +803,53 @@
       statusLabel = `RawShuffle is Off · ${total > 0 ? `${formatNumber(total)} songs ready` : "Click to turn on"}`;
     }
 
-    const iconHtml = settings.enabled
-      ? `<span class="rs-check" aria-hidden="true">✓</span>`
-      : `<span class="rs-dot" aria-hidden="true"></span>`;
+    bar.textContent = "";
 
-    bar.innerHTML = `
-      <button class="rs-btn rs-toggle" title="Turn RawShuffle On or Off">
-        ${iconHtml}
-        <span class="rs-label">${statusLabel}</span>
-      </button>
-      ${
-        settings.enabled
-          ? `<div class="rs-controls">
-               <button class="rs-icon-btn rs-prev" title="Previous Shuffled Song">⏮</button>
-               <button class="rs-icon-btn rs-next" title="Next Random Song">⏭</button>
-               <button class="rs-icon-btn rs-refresh" title="Reload Full Playlist List">↻</button>
-             </div>`
-          : ""
-      }
-    `;
+    const toggleBtn = document.createElement("button");
+    toggleBtn.className = "rs-btn rs-toggle";
+    toggleBtn.title = "Turn RawShuffle On or Off";
+
+    const iconSpan = document.createElement("span");
+    iconSpan.setAttribute("aria-hidden", "true");
+    if (settings.enabled) {
+      iconSpan.className = "rs-check";
+      iconSpan.textContent = "✓";
+    } else {
+      iconSpan.className = "rs-dot";
+    }
+
+    const labelSpan = document.createElement("span");
+    labelSpan.className = "rs-label";
+    labelSpan.textContent = statusLabel;
+
+    toggleBtn.appendChild(iconSpan);
+    toggleBtn.appendChild(labelSpan);
+    bar.appendChild(toggleBtn);
+
+    if (settings.enabled) {
+      const controlsDiv = document.createElement("div");
+      controlsDiv.className = "rs-controls";
+
+      const prevBtn = document.createElement("button");
+      prevBtn.className = "rs-icon-btn rs-prev";
+      prevBtn.title = "Previous Shuffled Song";
+      prevBtn.textContent = "⏮";
+
+      const nextBtn = document.createElement("button");
+      nextBtn.className = "rs-icon-btn rs-next";
+      nextBtn.title = "Next Random Song";
+      nextBtn.textContent = "⏭";
+
+      const refreshBtn = document.createElement("button");
+      refreshBtn.className = "rs-icon-btn rs-refresh";
+      refreshBtn.title = "Reload Full Playlist List";
+      refreshBtn.textContent = "↻";
+
+      controlsDiv.appendChild(prevBtn);
+      controlsDiv.appendChild(nextBtn);
+      controlsDiv.appendChild(refreshBtn);
+      bar.appendChild(controlsDiv);
+    }
 
     bar.querySelector(".rs-toggle")?.addEventListener("click", (e) => {
       e.stopPropagation();

@@ -94,7 +94,12 @@ async function renderHotkeys() {
       currentSettings.companionEnabled && currentSettings.companionHotkeys?.[cmd.name]
         ? `${currentSettings.companionHotkeys[cmd.name]} (Windows)`
         : cmd.shortcut || "Not set";
-    row.innerHTML = `<span>${CMD_LABELS[cmd.name]}</span><kbd>${shortcutText}</kbd>`;
+    const labelSpan = document.createElement("span");
+    labelSpan.textContent = CMD_LABELS[cmd.name];
+    const kbdEl = document.createElement("kbd");
+    kbdEl.textContent = shortcutText;
+    row.appendChild(labelSpan);
+    row.appendChild(kbdEl);
     els.hotkeysList.appendChild(row);
   }
 }
