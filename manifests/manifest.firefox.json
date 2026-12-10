@@ -2,15 +2,18 @@
   "manifest_version": 3,
   "name": "RawShuffle — True Random YouTube Shuffle",
   "short_name": "RawShuffle",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "description": "True unbiased random shuffle for YouTube playlists of any size. Full playlist indexing, instant skipping, autoplay, and hotkeys.",
   "browser_specific_settings": {
     "gecko": {
       "id": "rawshuffle@zekeyo.github.io",
-      "strict_min_version": "121.0"
+      "strict_min_version": "121.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
     }
   },
-  "permissions": [
+  "permissions": [ 
     "storage",
     "tabs"
   ],
