@@ -1,5 +1,5 @@
 param(
-    [string]$ChromeExtensionId = ""
+    [string]$ChromeExtensionId = "kpgjodgagibnijgjbedbfpnmddijijdh"
 )
 
 $ErrorActionPreference = "Stop"
