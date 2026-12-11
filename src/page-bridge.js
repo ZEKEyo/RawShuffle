@@ -1,16 +1,85 @@
 /**
- * RawShuffle Page Bridge (runs in YouTube page context)
- * Uses window.postMessage (works across both Chrome and Firefox isolated worlds)
- * to trigger YouTube's built-in SPA navigation without reloading the tab.
+ * RawShuffle Page Bridge (runs in YouTube MAIN world at document_start)
+ * 1. Triggers YouTube's built-in SPA navigation without reloading the tab.
+ * 2. Wraps MediaSession.prototype.setActionHandler so YouTube cannot overwrite
+ *    RawShuffle's nexttrack/previoustrack handlers (fixes Chrome Auto Picture-in-Picture
+ *    miniplayer buttons, Global Media Controls, and hardware media keys).
  */
 (() => {
   if (window.__rawshuffleBridgeReady) return;
   window.__rawshuffleBridgeReady = true;
 
+  let rawshuffleActive = false;
+  const INTERCEPTED_ACTIONS = new Set(["nexttrack", "previoustrack"]);
+  const nativeHandlers = { nexttrack: null, previoustrack: null };
+
+  const mediaSessionProto =
+    typeof MediaSession !== "undefined"
+      ? MediaSession.prototype
+      : navigator.mediaSession && Object.getPrototypeOf(navigator.mediaSession);
+  const origSetActionHandler =
+    mediaSessionProto && typeof mediaSessionProto.setActionHandler === "function"
+      ? mediaSessionProto.setActionHandler
+      : null;
+
+  function createWrappedHandler(action) {
+    return function rawshuffleMediaSessionWrapper(details) {
+      if (rawshuffleActive) {
+        window.postMessage({ type: "RAWSHUFFLE_MEDIA_SESSION_ACTION", action }, "*");
+        return;
+      }
+      const nativeFn = nativeHandlers[action];
+      if (typeof nativeFn === "function") {
+        return nativeFn.call(this, details);
+      }
+      const fallbackSelector = action === "nexttrack" ? ".ytp-next-button" : ".ytp-prev-button";
+      document.querySelector(fallbackSelector)?.click();
+    };
+  }
+
+  const wrappedHandlers = {
+    nexttrack: createWrappedHandler("nexttrack"),
+    previoustrack: createWrappedHandler("previoustrack")
+  };
+
+  if (origSetActionHandler) {
+    mediaSessionProto.setActionHandler = function patchedSetActionHandler(action, handler) {
+      if (INTERCEPTED_ACTIONS.has(action)) {
+        nativeHandlers[action] = typeof handler === "function" ? handler : null;
+        if (!handler && !rawshuffleActive) {
+          return origSetActionHandler.call(this, action, null);
+        }
+        return origSetActionHandler.call(this, action, wrappedHandlers[action]);
+      }
+      return origSetActionHandler.call(this, action, handler);
+    };
+  }
+
+  function applyMediaSessionState(active) {
+    rawshuffleActive = Boolean(active);
+    if (!origSetActionHandler || !navigator.mediaSession) return;
+    for (const action of INTERCEPTED_ACTIONS) {
+      try {
+        if (rawshuffleActive) {
+          origSetActionHandler.call(navigator.mediaSession, action, wrappedHandlers[action]);
+        } else if (nativeHandlers[action]) {
+          origSetActionHandler.call(navigator.mediaSession, action, wrappedHandlers[action]);
+        }
+      } catch (_) {}
+    }
+  }
+
   window.addEventListener("message", (event) => {
     if (event.source !== window) return;
     const data = event.data;
-    if (!data || data.type !== "RAWSHUFFLE_SPA_NAVIGATE") return;
+    if (!data || typeof data.type !== "string") return;
+
+    if (data.type === "RAWSHUFFLE_MEDIA_SESSION_STATE") {
+      applyMediaSessionState(data.active);
+      return;
+    }
+
+    if (data.type !== "RAWSHUFFLE_SPA_NAVIGATE") return;
 
     const { videoId, playlistId, index } = data;
     if (!videoId || !playlistId) return;

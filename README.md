@@ -1,68 +1,83 @@
-# RawShuffle — True Random YouTube Playlist Shuffle
+# RawShuffle — True Random Playlist Shuffle (YouTube & Spotify Web)
 
-**RawShuffle** is a free, open-source Chrome & Firefox extension that replaces YouTube's biased playlist shuffle with a **true, unbiased randomizer** that works across your **entire** playlist—even if it has 2,500+ songs.
+<p>
+  <a href="https://chromewebstore.google.com/detail/kpgjodgagibnijgjbedbfpnmddijijdh">
+    <img src="https://img.shields.io/badge/Chrome_Web_Store-Install_(Chrome_/_Edge_/_Brave)-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Install on Chrome Web Store (Chrome, Edge, Brave)" />
+  </a>
+  <!-- Uncomment once Firefox Add-ons review completes:
+  <a href="https://addons.mozilla.org/firefox/addon/rawshuffle/">
+    <img src="https://img.shields.io/badge/Firefox_Add--ons-Install_for_Firefox-FF7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white" alt="Install on Firefox Add-ons" />
+  </a>
+  -->
+</p>
+
+**RawShuffle** is a free, open-source Chrome & Firefox extension that replaces YouTube's and Spotify Web's biased playlist shuffle with a **true, unbiased randomizer** that works across your **entire** playlist—even if it has 2,500+ songs.
+
+> **Using the Spotify Desktop App?** Check out the companion Spicetify port at [RawShuffle-Spicetify](https://github.com/ZEKEyo/RawShuffle-Spicetify).
 
 ## Why RawShuffle?
-YouTube's default shuffle only loads the first 50–100 videos and heavily favors songs you recently played or liked. RawShuffle reads **every song** in your playlist (Public, Unlisted, or Private—no API key required), picks a completely unbiased random number from `1` to `N`, and jumps straight to that song with instant autoplay.
+Built-in shuffles on YouTube and Spotify only index a small window of your playlist or heavily favor songs you recently played or liked. RawShuffle loads **every song** in your playlist (Public, Unlisted, or Private—no API key required), picks a mathematically unbiased random track from `1` to `N`, and jumps straight to it with instant autoplay.
 
 ## Supported Browsers & Websites
 
 ### Browsers
 | Browser | Status | Notes |
 | :--- | :--- | :--- |
-| **Google Chrome** | Supported | Built-in background hotkeys (`Alt+Shift+Arrows`) + optional Windows helper for `Alt+F5`–`F7`. |
+| **Google Chrome** | Supported | Built-in global hotkeys (`Ctrl+Shift+7`–`0`) + optional Windows helper for `Alt+F5`–`F8`. |
 | **Mozilla Firefox** | Supported | Auto-pinned to toolbar; use optional Windows helper for unfocused background hotkeys. |
-| **Microsoft Edge, Brave, Opera, Vivaldi** | Supported | Uses the Chrome package (`dist/chrome` / Chrome Web Store). |
+| **Microsoft Edge, Brave, Opera, Vivaldi** | Supported | Uses the Chrome Web Store / `dist/chrome` package. |
 | **Safari / Other Browsers** | Planned | On the roadmap for future releases. |
 
 ### Websites
 | Website | Status | Notes |
 | :--- | :--- | :--- |
-| **YouTube (`youtube.com`)** | Supported | Full `1..N` playlist indexing (Public, Unlisted, and Private), instant SPA skipping, and autoplay. |
-| **YouTube Music (`music.youtube.com`)** | Supported | Core true-random shuffling and hotkey controls. |
-| **Spotify Web Player** | Planned | On the roadmap for future releases. |
-| **SoundCloud** | Planned | On the roadmap for future releases. |
-| **More Streaming Platforms** | Planned | Additional sites will be added based on community demand. |
+| **YouTube (`youtube.com`)** | Supported | Full `1..N` playlist indexing (Public, Unlisted, and Private), instant SPA skipping, PiP miniplayer support, and autoplay. |
+| **YouTube Music (`music.youtube.com`)** | Supported | True-random shuffling, instant playlist search, and hotkey controls. |
+| **Spotify Web (`open.spotify.com`)** | Supported | Opt-in inside the popup (requests `open.spotify.com` permission only when turned on). Supports playlists, Liked Songs, albums, Miniplayer, and a movable/hideable bar. |
+| **SoundCloud & More** | Planned | Additional streaming platforms will be added based on community demand. |
 
 ---
 
 ## Features
-- **Works on Huge Playlists (2,500+ Songs):** Automatically loads the full playlist instead of stopping at the first 100 tracks.
-- **True Unbiased Randomness:** Picks every other song with an identical mathematical chance (`1 / (N - 1)`), with zero modulo bias and never repeating the same song back-to-back.
-- **Clear Active Indicator:** Shows **`✓ RawShuffle is Active · #Track / Total`** right inside YouTube's playlist header and lights up the green **`ON`** toolbar icon.
-- **Auto-Disable YouTube Shuffle (ON by default, optional):** Automatically turns off YouTube's built-in shuffle button so YouTube can't hijack your queue.
-- **Reduce Session Repeats (OFF by default, optional):** Pure uniform randomness by default, or flip this switch ON to make songs you already heard this session much less likely to repeat.
-- **Lava Lamp Randomness (OFF by default, optional):** Mixes extra entropy from Cloudflare's famous wall of lava lamps into your device's local random generator (with instant offline fallback so skipping never lags).
-- **Instant Skipping & Autoplay:** Uses YouTube's built-in in-page navigation so skipping is fast and keeps Firefox's autoplay working smoothly.
+- **Works on Huge Playlists (2,500+ Songs):** Automatically indexes the entire playlist instead of stopping at the first 50–100 tracks.
+- **True Unbiased Randomness:** Picks every other song with an identical mathematical chance (`1 / (N - 1)`) via Web Crypto CSPRNG + rejection sampling, never repeating the same track back-to-back.
+- **Instant Playlist Search (`🔍`):** Search every loaded song in memory by title, artist, YouTube channel/uploader, album, or `#trackNumber` (`↑`/`↓`/`Enter`/`Esc`) without triggering site shortcuts while typing.
+- **Picture-in-Picture & Miniplayer Support:** Hooks the browser Media Session API and Spotify's floating Document Picture-in-Picture Miniplayer so Next/Previous buttons always follow RawShuffle.
+- **Full Manual-Pick History:** Clicking any song manually inserts it into your shuffle history so **Previous** and **Next** step cleanly through both random skips and manual song picks.
+- **Movable & Hideable Floating Bar (Spotify Web):** Drag the `⋮⋮` handle anywhere on screen (double-click to reset) or click `—` to hide the bar while RawShuffle keeps running in the background.
+- **Exclusive Hotkey Platform Toggle:** Switch hotkeys between **YouTube** and **Spotify** inside the popup so having both playlists open at once never skips or pauses the wrong tab.
+- **Auto-Disable Native Shuffle & Smart Shuffle (ON by default, optional):** Automatically turns off YouTube's and Spotify's built-in shuffle buttons so they can't hijack your queue.
+- **Reduce Session Repeats (OFF by default, optional):** Pure uniform randomness by default, or flip ON to make tracks already heard this session much less likely to repeat.
+- **Lava Lamp Randomness (OFF by default, optional):** XOR-mixes extra entropy from Cloudflare's wall of lava lamps into your device's local CSPRNG (with instant offline fallback so skipping never lags).
 
 ---
 
 ## Easy Setup: Windows Background Hotkeys (`Alt+F5`, `Alt+F6`, `Alt+F7`)
-Want to skip or pause YouTube while your browser is minimized or while playing a full-screen game?
+Want to skip or pause YouTube or Spotify Web while your browser is minimized or while playing a full-screen game?
 
 ### Why Does This Need a Separate Download?
 Browser extensions live inside a strict security sandbox and cannot listen to your keyboard outside the browser unless the browser allows it:
-- **Firefox's limit:** Firefox blocks extensions from listening to *any* keyboard shortcuts when the browser is minimized or unfocused. Without the helper, Firefox shortcuts only work while you are actively clicked inside the Firefox window.
-- **Chrome's limit:** Chrome (and Edge/Brave) *does* allow extensions to use background shortcuts natively, **but** Google blocks extensions from binding `F1`–`F12` keys (like `Alt+F5`, `Alt+F6`, `Alt+F7`).
+- **Firefox's limit:** Firefox blocks extensions from listening to *any* keyboard shortcuts when the browser is minimized or unfocused. Without the helper, Firefox shortcuts only work while Firefox is the active window.
+- **Chrome's limit:** Chrome (and Edge/Brave) *does* allow extensions to use global shortcuts natively (`Ctrl+Shift+7`–`0`), **but** Google blocks extensions from binding `F1`–`F12` keys (like `Alt+F5`, `Alt+F6`, `Alt+F7`).
 
 ### Do I Need to Install the Windows Helper?
 
 | Browser | Built-in Background Hotkeys (No Download) | Need the Windows Helper? |
 | :--- | :--- | :--- |
-| **Chrome / Edge / Brave** | **Yes** — `Alt+Shift+Left` (Prev), `Alt+Shift+Down` (Pause), `Alt+Shift+Right` (Next) work unfocused out of the box. | **Optional.** Only install it if you specifically want **`Alt+F5` / `Alt+F6` / `Alt+F7`** (or other `F1`–`F12` keys) to work in the background. |
+| **Chrome / Edge / Brave** | **Yes** — `Ctrl+Shift+7` (Prev), `Ctrl+Shift+8` (Pause), `Ctrl+Shift+9` (Next), `Ctrl+Shift+0` (Toggle) work unfocused out of the box (customizable at `chrome://extensions/shortcuts`). | **Optional.** Only install it if you specifically want **`Alt+F5` / `Alt+F6` / `Alt+F7`** (or other `F1`–`F12` keys) in the background. |
 | **Firefox** | **No** — `Alt+F5` / `Alt+F6` / `Alt+F7` only work while Firefox is the active window. | **Yes**, if you want shortcuts to work while minimized or in another app/game. |
 
 ### 3-Step Install (Takes 30 Seconds)
-1. **Download & Unzip** `rawshuffle-windows-companion.zip` from the Releases page (or use the `companion/` folder in this repo).
-2. **Double-click `Install-Windows-Hotkeys.bat`** and follow the quick prompt (no Administrator password needed). It automatically installs cleanly into `%LOCALAPPDATA%\RawShuffle-Hotkeys`, so you can safely delete the unzipped Downloads folder afterward.
-3. Click the **RawShuffle** icon in Chrome or Firefox and turn **Windows Background Hotkeys** **ON**.
+1. **Download & Unzip** [`rawshuffle-windows-companion.zip`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip) from the [Releases page](https://github.com/ZEKEyo/RawShuffle/releases/latest) (or use the `companion/` folder in this repo).
+2. **Double-click `Install-Windows-Hotkeys.bat`** and follow the quick prompt (no Administrator password needed). It automatically registers Chrome, Edge, Brave, and Firefox and installs cleanly into `%LOCALAPPDATA%\RawShuffle-Hotkeys`, so you can safely delete the unzipped Downloads folder afterward.
+3. Click the **RawShuffle** icon in your browser and turn **Windows Background Hotkeys** **ON**.
 
 - **Default Shortcuts:** `Alt+F5` (Previous), `Alt+F6` (Play/Pause), `Alt+F7` (Next), `Alt+F8` (Turn RawShuffle On/Off).
-- **Customizing Keys:** Open `companion/config.json` in Notepad, edit any keybind, save, and toggle the switch off and back on.
+- **Customizing Keys:** Click **Edit Keybinds** in the RawShuffle popup (or edit `config.json` in `%LOCALAPPDATA%\RawShuffle-Hotkeys`).
 
 ### Security & How the Windows Hotkeys Helper Works
-For advanced or security-conscious users—every file in `companion/` is readable plain text:
-- **What `Install-Windows-Hotkeys.bat` does:** Checks for Python 3, writes a local Native Messaging JSON manifest, and adds one user-level registry key under `HKCU:\Software\...\NativeMessagingHosts\com.rawshuffle.companion`. **No Administrator privileges** are requested or needed.
+Every file in `companion/` is readable plain text:
+- **What `Install-Windows-Hotkeys.bat` does:** Checks for Python 3, writes local Native Messaging JSON manifests, and adds user-level registry keys under `HKCU:\Software\...\NativeMessagingHosts\com.rawshuffle.companion`. **No Administrator privileges** are requested or needed.
 - **Not a keylogger:** `rawshuffle_companion.py` uses Windows' native `user32.RegisterHotKey()` API to subscribe *only* to the 4 configured shortcuts. Windows never sends any other keystrokes to the script.
 - **Zero internet, zero telemetry, zero dependencies:** Uses only Python's built-in standard library, makes zero network calls, and talks strictly to your browser over local `stdio`.
 - **No always-on background service:** Your browser launches the script only while the toggle is ON, and Windows terminates it immediately when you close your browser or turn the toggle OFF.
@@ -70,8 +85,11 @@ For advanced or security-conscious users—every file in `companion/` is readabl
 
 ---
 
+## FAQ
+- **"Not trusted by Enhanced Safe Browsing" warning in Chrome?** Google shows this standard notice on newly published Chrome Web Store extensions for users with Chrome's optional *Enhanced protection* enabled until a new developer account builds a few months of history. RawShuffle is 100% open source and runs entirely locally.
+
 ## Technical Details (Under the Hood)
-- **RNG Engine (`src/rng.js`):** Uses `crypto.getRandomValues()` (OS hardware CSPRNG) with **rejection sampling** to completely eliminate modulo bias. When **Lava Lamp Randomness** is enabled, pre-fetched Cloudflare LavaRand bytes are XOR-mixed with local CSPRNG output—so external entropy can only add unpredictability and never weaken or slow down local randomness. When **Reduce Session Repeats** is enabled, track weights decay exponentially (`0.25^plays`).
+- **RNG Engine (`src/rng.js`):** Uses `crypto.getRandomValues()` (OS hardware CSPRNG) with **rejection sampling** to eliminate modulo bias. When **Lava Lamp Randomness** is enabled, pre-fetched Cloudflare LavaRand bytes are XOR-mixed with local CSPRNG output—so external entropy can only add unpredictability and never weaken or slow down local randomness. When **Reduce Session Repeats** is enabled, track weights decay exponentially (`0.25^plays`).
 - **Self-Hosted LavaRand Endpoint:** Includes `cloudflare-worker/worker.js` if you want to deploy your own free Cloudflare Worker endpoint.
 
 ## Building & Loading Locally

@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "RawShuffle \u2014 True Random YouTube Shuffle",
+  "name": "RawShuffle — True Random Playlist Shuffle",
   "short_name": "RawShuffle",
-  "version": "1.0.12",
-  "description": "True unbiased random shuffle for YouTube playlists of any size. Full playlist indexing, instant skipping, autoplay, and hotkeys.",
+  "version": "1.1.0",
+  "description": "True unbiased random shuffle for YouTube and Spotify Web playlists of any size. Full indexing, instant skipping, and hotkeys.",
   "browser_specific_settings": {
     "gecko": {
       "id": "rawshuffle@zekeyo.github.io",
@@ -17,7 +17,8 @@
   },
   "permissions": [
     "storage",
-    "tabs"
+    "tabs",
+    "scripting"
   ],
   "optional_permissions": [
     "nativeMessaging"
@@ -38,7 +39,7 @@
   },
   "action": {
     "default_area": "navbar",
-    "default_title": "RawShuffle \u2014 True YouTube Shuffle",
+    "default_title": "RawShuffle — True Random Playlist Shuffle",
     "default_popup": "popup/popup.html",
     "default_icon": {
       "16": "icons/icon-16.png",
@@ -60,7 +61,19 @@
         "https://music.youtube.com/*"
       ],
       "js": [
+        "page-bridge.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://music.youtube.com/*"
+      ],
+      "js": [
         "rng.js",
+        "playlist-search.js",
         "content.js"
       ],
       "css": [
@@ -91,7 +104,7 @@
       "suggested_key": {
         "default": "Alt+F6"
       },
-      "description": "RawShuffle: Play / Pause YouTube"
+      "description": "RawShuffle: Play / Pause YouTube or Spotify"
     },
     "next-track": {
       "suggested_key": {

@@ -1,7 +1,7 @@
 (() => {
   const api = typeof browser !== "undefined" ? browser : chrome;
 
-  const SESSION_KEY_PREFIX = "rawshuffle_state_v5_";
+  const SESSION_KEY_PREFIX = "rawshuffle_state_v6_";
   const AUTOPLAY_FLAG_KEY = "rawshuffle_force_autoplay";
 
   let settings = {
@@ -31,6 +31,11 @@
     s.id = "rawshuffle-page-bridge";
     s.src = api.runtime.getURL("page-bridge.js");
     (document.head || document.documentElement).appendChild(s);
+  }
+
+  function syncMediaSessionState() {
+    const active = Boolean(settings.enabled && getPlaylistIdFromUrl());
+    window.postMessage({ type: "RAWSHUFFLE_MEDIA_SESSION_STATE", active }, "*");
   }
 
   function getPlaylistIdFromUrl(urlStr = window.location.href) {
@@ -214,6 +219,43 @@
     return null;
   }
 
+  function cleanYouTubeArtistName(rawChannel) {
+    const raw = String(rawChannel || "").trim();
+    if (!raw) return "";
+    return raw.replace(/\s*-\s*Topic$/i, "").trim();
+  }
+
+  function extractTextNode(node) {
+    if (!node) return "";
+    if (typeof node === "string") return node.trim();
+    if (Array.isArray(node.runs)) return node.runs.map((x) => x.text || "").join("").trim();
+    if (typeof node.simpleText === "string") return node.simpleText.trim();
+    if (typeof node.content === "string") return node.content.trim();
+    return "";
+  }
+
+  function findFirstChannelInItem(obj) {
+    if (!obj || typeof obj !== "object") return "";
+    for (const field of ["shortBylineText", "longBylineText", "ownerText", "channelName"]) {
+      if (obj[field]) {
+        const txt = extractTextNode(obj[field]);
+        if (txt) return txt;
+      }
+    }
+    const rows = obj.lockupMetadataViewModel?.metadata?.contentMetadataViewModel?.metadataRows;
+    if (Array.isArray(rows) && rows.length > 0) {
+      const firstPart = rows[0]?.metadataParts?.[0]?.text;
+      const txt = extractTextNode(firstPart);
+      if (txt) return txt;
+    }
+    for (const k of Object.keys(obj)) {
+      if (k === "menu" || k === "thumbnail" || k === "trackingParams" || k === "title") continue;
+      const res = findFirstChannelInItem(obj[k]);
+      if (res) return res;
+    }
+    return "";
+  }
+
   function collectPlaylistItemsAndContinuation(node, itemsOut, contOutSet) {
     if (!node || typeof node !== "object") return;
     if (Array.isArray(node)) {
@@ -228,10 +270,17 @@
         r.title?.runs?.map((x) => x.text).join("") ||
         r.title?.simpleText ||
         "Untitled";
+      const channel =
+        extractTextNode(r.shortBylineText) ||
+        extractTextNode(r.longBylineText) ||
+        extractTextNode(r.ownerText) ||
+        "";
       itemsOut.push({
         videoId: r.videoId,
         index: itemsOut.length + 1,
-        title
+        title,
+        artist: cleanYouTubeArtistName(channel),
+        channel
       });
       return;
     }
@@ -241,10 +290,13 @@
     if (lv) {
       const vid = findFirstVideoInItem(lv);
       if (vid) {
+        const channel = findFirstChannelInItem(lv);
         itemsOut.push({
           videoId: vid,
           index: itemsOut.length + 1,
-          title: findFirstTitleInItem(lv) || "Untitled"
+          title: findFirstTitleInItem(lv) || "Untitled",
+          artist: cleanYouTubeArtistName(channel),
+          channel
         });
         return;
       }
@@ -264,10 +316,13 @@
         }
         const vid = findFirstVideoInItem(item);
         if (vid) {
+          const channel = findFirstChannelInItem(item);
           itemsOut.push({
             videoId: vid,
             index: itemsOut.length + 1,
-            title: findFirstTitleInItem(item) || "Untitled"
+            title: findFirstTitleInItem(item) || "Untitled",
+            artist: cleanYouTubeArtistName(channel),
+            channel
           });
         } else {
           collectPlaylistItemsAndContinuation(item, itemsOut, contOutSet);
@@ -417,10 +472,16 @@
         domNodes.forEach((a) => {
           const v = getVideoIdFromUrl(a.href);
           if (v) {
+            const rawByline =
+              a.querySelector("#byline")?.textContent?.trim() ||
+              a.closest("ytd-playlist-panel-video-renderer")?.querySelector("#byline")?.textContent?.trim() ||
+              "";
             items.push({
               videoId: v,
               index: items.length + 1,
-              title: a.querySelector("#video-title")?.textContent?.trim() || "Track"
+              title: a.querySelector("#video-title")?.textContent?.trim() || "Track",
+              artist: cleanYouTubeArtistName(rawByline),
+              channel: rawByline
             });
           }
         });
@@ -463,6 +524,37 @@
   }
 
   // -------------------------------------------------------------------------
+  // History Synchronization (captures manual song picks alongside shuffles)
+  // -------------------------------------------------------------------------
+  function recordTrackInHistory(trackIdx, incrementPlayCount = true) {
+    if (typeof trackIdx !== "number" || trackIdx < 0 || !playlistTracks[trackIdx]) return false;
+    if (historyPointer >= 0 && historyStack[historyPointer] === trackIdx) return false;
+
+    if (historyPointer < historyStack.length - 1) {
+      historyStack = historyStack.slice(0, historyPointer + 1);
+    }
+    historyStack.push(trackIdx);
+    if (historyStack.length > 400) {
+      historyStack = historyStack.slice(-400);
+    }
+    historyPointer = historyStack.length - 1;
+
+    if (incrementPlayCount) {
+      const vid = playlistTracks[trackIdx].videoId;
+      playCounts[vid] = (playCounts[vid] || 0) + 1;
+    }
+    saveSessionState(currentPlaylistId);
+    return true;
+  }
+
+  function syncManualTrackToHistory() {
+    if (isNavigating || !currentPlaylistId || !playlistTracks.length) return false;
+    const curIdx = getCurrentTrackIndex();
+    if (curIdx < 0) return false;
+    return recordTrackInHistory(curIdx, true);
+  }
+
+  // -------------------------------------------------------------------------
   // Instant SPA Track Switching + Autoplay Guarantee
   // -------------------------------------------------------------------------
   function jumpToTrackIndex(targetIdx, pushHistory = true) {
@@ -476,6 +568,9 @@
         historyStack = historyStack.slice(0, historyPointer + 1);
       }
       historyStack.push(targetIdx);
+      if (historyStack.length > 400) {
+        historyStack = historyStack.slice(-400);
+      }
       historyPointer = historyStack.length - 1;
     }
 
@@ -515,12 +610,16 @@
   }
 
   async function playNextRandomTrack() {
+    if (isNavigating) return;
     const pid = getPlaylistIdFromUrl();
     if (!pid) return;
     if (playlistTracks.length === 0 || currentPlaylistId !== pid) {
       await indexFullPlaylist(pid);
     }
     if (playlistTracks.length === 0) return;
+
+    // Ensure any manually selected song is recorded before stepping/shuffling
+    syncManualTrackToHistory();
 
     if (historyPointer >= 0 && historyPointer < historyStack.length - 1) {
       historyPointer++;
@@ -547,6 +646,8 @@
   }
 
   function playPrevShuffledTrack() {
+    if (isNavigating) return;
+    syncManualTrackToHistory();
     if (historyPointer > 0) {
       historyPointer--;
       const prevIdx = historyStack[historyPointer];
@@ -692,24 +793,19 @@
       true
     );
 
-    if ("mediaSession" in navigator) {
-      try {
-        navigator.mediaSession.setActionHandler("nexttrack", () => {
-          if (settings.enabled && getPlaylistIdFromUrl()) {
-            playNextRandomTrack();
-          } else {
-            document.querySelector(".ytp-next-button")?.click();
-          }
-        });
-        navigator.mediaSession.setActionHandler("previoustrack", () => {
-          if (settings.enabled && getPlaylistIdFromUrl()) {
-            playPrevShuffledTrack();
-          } else {
-            document.querySelector(".ytp-prev-button")?.click();
-          }
-        });
-      } catch (_) {}
-    }
+    // Listen for Media Session next/prev actions intercepted by page-bridge.js
+    // (covers Chrome Auto Picture-in-Picture miniplayer, Global Media Controls, and media keys)
+    window.addEventListener("message", (event) => {
+      if (event.source !== window) return;
+      const data = event.data;
+      if (!data || data.type !== "RAWSHUFFLE_MEDIA_SESSION_ACTION") return;
+      if (!settings.enabled || !getPlaylistIdFromUrl()) return;
+      if (data.action === "nexttrack") {
+        playNextRandomTrack();
+      } else if (data.action === "previoustrack") {
+        playPrevShuffledTrack();
+      }
+    });
   }
 
   function showToast(message) {
@@ -750,7 +846,35 @@
     return typeof n === "number" ? n.toLocaleString() : String(n);
   }
 
+  async function openPlaylistSearch() {
+    const pid = getPlaylistIdFromUrl();
+    if (!pid) {
+      showToast("Open a YouTube playlist to search songs.");
+      return;
+    }
+    if (playlistTracks.length === 0 || currentPlaylistId !== pid) {
+      await indexFullPlaylist(pid);
+    }
+    if (!playlistTracks.length || !window.RawShuffleSearch) {
+      showToast("Playlist tracks are still loading…");
+      return;
+    }
+    window.RawShuffleSearch.open({
+      platform: "YouTube Playlist",
+      tracks: playlistTracks,
+      currentIndex: getCurrentTrackIndex(),
+      onSelect: (targetIdx) => {
+        const chosen = playlistTracks[targetIdx];
+        if (!chosen) return;
+        syncManualTrackToHistory();
+        jumpToTrackIndex(targetIdx, true);
+        showToast(`🔍 #${formatNumber(targetIdx + 1)} / ${formatNumber(playlistTracks.length)} · ${chosen.title}`);
+      }
+    });
+  }
+
   function renderUI(indexingProgress = null) {
+    syncMediaSessionState();
     const pid = getPlaylistIdFromUrl();
     let bar = document.getElementById("rawshuffle-bar");
 
@@ -826,34 +950,48 @@
     toggleBtn.appendChild(labelSpan);
     bar.appendChild(toggleBtn);
 
-    if (settings.enabled) {
+    if (settings.enabled || total > 0) {
       const controlsDiv = document.createElement("div");
       controlsDiv.className = "rs-controls";
 
-      const prevBtn = document.createElement("button");
-      prevBtn.className = "rs-icon-btn rs-prev";
-      prevBtn.title = "Previous Shuffled Song";
-      prevBtn.textContent = "⏮";
+      if (total > 0) {
+        const searchBtn = document.createElement("button");
+        searchBtn.className = "rs-icon-btn rs-search";
+        searchBtn.title = "Search Songs in Playlist";
+        searchBtn.textContent = "🔍";
+        controlsDiv.appendChild(searchBtn);
+      }
 
-      const nextBtn = document.createElement("button");
-      nextBtn.className = "rs-icon-btn rs-next";
-      nextBtn.title = "Next Random Song";
-      nextBtn.textContent = "⏭";
+      if (settings.enabled) {
+        const prevBtn = document.createElement("button");
+        prevBtn.className = "rs-icon-btn rs-prev";
+        prevBtn.title = "Previous Shuffled Song";
+        prevBtn.textContent = "⏮";
 
-      const refreshBtn = document.createElement("button");
-      refreshBtn.className = "rs-icon-btn rs-refresh";
-      refreshBtn.title = "Reload Full Playlist List";
-      refreshBtn.textContent = "↻";
+        const nextBtn = document.createElement("button");
+        nextBtn.className = "rs-icon-btn rs-next";
+        nextBtn.title = "Next Random Song";
+        nextBtn.textContent = "⏭";
 
-      controlsDiv.appendChild(prevBtn);
-      controlsDiv.appendChild(nextBtn);
-      controlsDiv.appendChild(refreshBtn);
+        const refreshBtn = document.createElement("button");
+        refreshBtn.className = "rs-icon-btn rs-refresh";
+        refreshBtn.title = "Reload Full Playlist List";
+        refreshBtn.textContent = "↻";
+
+        controlsDiv.appendChild(prevBtn);
+        controlsDiv.appendChild(nextBtn);
+        controlsDiv.appendChild(refreshBtn);
+      }
       bar.appendChild(controlsDiv);
     }
 
     bar.querySelector(".rs-toggle")?.addEventListener("click", (e) => {
       e.stopPropagation();
       toggleRawShuffle();
+    });
+    bar.querySelector(".rs-search")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openPlaylistSearch();
     });
     bar.querySelector(".rs-prev")?.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -900,6 +1038,9 @@
         case "toggle-shuffle":
           toggleRawShuffle();
           break;
+        case "open-search":
+          openPlaylistSearch();
+          break;
       }
       sendResponse({ ok: true });
       return;
@@ -935,6 +1076,7 @@
         playCounts = {};
       }
       await indexFullPlaylist(pid, false);
+      syncManualTrackToHistory();
       if (settings.enabled) {
         killYouTubeNativeShuffle();
       }
@@ -959,8 +1101,34 @@
     await handlePageChange();
 
     window.addEventListener("yt-navigate-finish", () => handlePageChange());
+
+    // Fast 500ms URL watcher catches manual track clicks immediately (including YouTube Music)
+    let lastObservedUrl = window.location.href;
+    let lastObservedVid = getVideoIdFromUrl();
+    setInterval(() => {
+      const curUrl = window.location.href;
+      const curVid = getVideoIdFromUrl(curUrl);
+      if (curUrl !== lastObservedUrl || curVid !== lastObservedVid) {
+        const pid = getPlaylistIdFromUrl(curUrl);
+        lastObservedUrl = curUrl;
+        lastObservedVid = curVid;
+        isNavigating = false;
+        if (pid && pid !== currentPlaylistId) {
+          handlePageChange();
+        } else {
+          syncManualTrackToHistory();
+          attachVideoListeners();
+          renderUI();
+        }
+      }
+    }, 500);
+
     setInterval(() => {
       attachVideoListeners();
+      syncMediaSessionState();
+      if (syncManualTrackToHistory()) {
+        renderUI();
+      }
       if (settings.enabled && getPlaylistIdFromUrl()) {
         killYouTubeNativeShuffle();
       }

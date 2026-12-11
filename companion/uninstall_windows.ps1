@@ -1,8 +1,15 @@
 $HostName = "com.rawshuffle.companion"
 $InstallDir = Join-Path $env:LOCALAPPDATA "RawShuffle-Hotkeys"
 
-Remove-Item -Path "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$HostName" -ErrorAction SilentlyContinue
-Remove-Item -Path "HKCU:\Software\Mozilla\NativeMessagingHosts\$HostName" -ErrorAction SilentlyContinue
+$RegPaths = @(
+    "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$HostName",
+    "HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\$HostName",
+    "HKCU:\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\$HostName",
+    "HKCU:\Software\Mozilla\NativeMessagingHosts\$HostName"
+)
+foreach ($regPath in $RegPaths) {
+    Remove-Item -Path $regPath -ErrorAction SilentlyContinue
+}
 Write-Host "[OK] Removed browser registry links." -ForegroundColor Green
 
 if (Test-Path $InstallDir) {

@@ -13,14 +13,14 @@
         <img src="../icons/icon-active-32.png" alt="RawShuffle" class="logo" />
         <div>
           <h1>RawShuffle</h1>
-          <p class="subtitle">True Random YouTube Shuffle</p>
+          <p class="subtitle">True Random Playlist Shuffle</p>
         </div>
       </div>
       <span id="status-pill" class="pill pill-off">OFF</span>
     </header>
 
     <section id="takeover-banner" class="banner banner-idle">
-      <div id="takeover-title" class="banner-title">Open a YouTube playlist</div>
+      <div id="takeover-title" class="banner-title">Open a YouTube or Spotify playlist</div>
       <div id="takeover-meta" class="banner-meta">Waiting for a playlist…</div>
     </section>
 
@@ -31,13 +31,38 @@
         <button id="btn-pause" class="btn btn-secondary" title="Play / Pause">⏯ Play/Pause</button>
         <button id="btn-next" class="btn btn-secondary" title="Next Random Song">Next ⏭</button>
       </div>
+      <button id="btn-search-playlist" class="btn btn-secondary btn-search-full" title="Instantly search any song in the loaded playlist">🔍 Search Loaded Playlist</button>
     </section>
 
     <section class="card">
       <div class="setting-row">
         <div>
-          <div class="setting-title">Auto-Disable YouTube Shuffle</div>
-          <div class="setting-desc">Automatically turns off YouTube's built-in shuffle so it can't take over your playlist.</div>
+          <div class="setting-title">Spotify Web</div>
+          <div class="setting-desc">Enable true random shuffle on open.spotify.com playlists, Liked Songs, and albums.</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="opt-spotify" />
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div id="spotify-status" class="micro-meta">Optional — asks permission for open.spotify.com only when turned on</div>
+      <div id="spotify-bar-controls" class="sub-setting-row hidden">
+        <div class="sub-setting-left">
+          <span class="sub-setting-label">Show floating bar on Spotify</span>
+          <button id="btn-reset-sp-bar" class="link-btn link-btn-sm" title="Move floating bar back to bottom-right">Reset position</button>
+        </div>
+        <label class="switch switch-sm">
+          <input type="checkbox" id="opt-spotify-bar" checked />
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Auto-Disable Native Shuffle</div>
+          <div class="setting-desc">Automatically turns off YouTube's or Spotify's built-in shuffle so it can't take over your playlist.</div>
         </div>
         <label class="switch">
           <input type="checkbox" id="opt-auto-disable-yt" checked />
@@ -78,6 +103,14 @@
         <span class="setting-title">Keyboard Shortcuts</span>
         <button id="btn-edit-shortcuts" class="link-btn">Edit Keybinds</button>
       </div>
+      <div class="hotkey-target-row">
+        <span class="hotkey-target-label">Active for</span>
+        <div class="segmented-control" role="radiogroup" aria-label="Hotkey platform target">
+          <button type="button" id="btn-target-youtube" class="seg-btn is-selected" role="radio" aria-checked="true">YouTube</button>
+          <button type="button" id="btn-target-spotify" class="seg-btn" role="radio" aria-checked="false">Spotify</button>
+        </div>
+      </div>
+      <div id="hotkey-target-hint" class="micro-meta">Hotkeys control YouTube only</div>
       <div id="hotkeys-list" class="hotkeys-list"></div>
       <div id="keybind-editor" class="keybind-editor hidden">
         <div id="keybind-editor-hint" class="micro-meta">Click a box and press your new key combo (e.g. Alt+F7).</div>
@@ -104,7 +137,7 @@
           <span class="slider"></span>
         </label>
       </div>
-      <div id="companion-status" class="micro-meta">Optional — <a href="../onboarding/welcome.html#windows-hotkeys" target="_blank" class="inline-link">see setup guide here</a></div>
+      <div id="companion-status" class="micro-meta"></div>
     </section>
 
     <footer class="footer">
@@ -112,7 +145,7 @@
       <div class="footer-right">
         <a href="https://github.com/ZEKEyo/RawShuffle" target="_blank">GitHub</a>
         <span>·</span>
-        <span>v1.0.12</span>
+        <span>v1.1.0</span>
       </div>
     </footer>
   </div>

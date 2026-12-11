@@ -1,5 +1,6 @@
 const api = typeof browser !== "undefined" ? browser : chrome;
 const isFirefox = typeof browser !== "undefined" && navigator.userAgent.includes("Firefox");
+const SPOTIFY_ORIGINS = ["https://open.spotify.com/*"];
 
 const CMD_LABELS = {
   "prev-track": "Previous Song",
@@ -24,12 +25,21 @@ const els = {
   btnPrev: document.getElementById("btn-prev"),
   btnPause: document.getElementById("btn-pause"),
   btnNext: document.getElementById("btn-next"),
+  btnSearch: document.getElementById("btn-search-playlist"),
+  optSpotify: document.getElementById("opt-spotify"),
+  spotifyStatus: document.getElementById("spotify-status"),
+  spotifyBarControls: document.getElementById("spotify-bar-controls"),
+  optSpotifyBar: document.getElementById("opt-spotify-bar"),
+  btnResetSpBar: document.getElementById("btn-reset-sp-bar"),
   optAutoDisableYt: document.getElementById("opt-auto-disable-yt"),
   optReduce: document.getElementById("opt-reduce-repeats"),
   optLava: document.getElementById("opt-lavarand"),
   lavaStatus: document.getElementById("lava-status"),
   optCompanion: document.getElementById("opt-companion"),
   companionStatus: document.getElementById("companion-status"),
+  btnTargetYoutube: document.getElementById("btn-target-youtube"),
+  btnTargetSpotify: document.getElementById("btn-target-spotify"),
+  hotkeyTargetHint: document.getElementById("hotkey-target-hint"),
   hotkeysList: document.getElementById("hotkeys-list"),
   btnEditShortcuts: document.getElementById("btn-edit-shortcuts"),
   keybindEditor: document.getElementById("keybind-editor"),
@@ -42,10 +52,22 @@ const els = {
 };
 
 let currentSettings = {};
+let currentCompanionConnected = false;
 let draftKeybinds = {};
 
 function fmt(n) {
   return typeof n === "number" ? n.toLocaleString() : String(n);
+}
+
+function setStatusWithGuideLink(el, prefixText) {
+  el.textContent = "";
+  el.appendChild(document.createTextNode(prefixText));
+  const link = document.createElement("a");
+  link.href = "../onboarding/welcome.html#windows-hotkeys";
+  link.target = "_blank";
+  link.className = "inline-link";
+  link.textContent = "see setup guide here";
+  el.appendChild(link);
 }
 
 function keyEventToCombo(e) {
@@ -84,16 +106,19 @@ function keyEventToCombo(e) {
 
 async function renderHotkeys() {
   const cmds = await api.commands.getAll();
-  els.hotkeysList.innerHTML = "";
+  els.hotkeysList.textContent = "";
+  const usingWindowsHelper = Boolean(currentSettings.companionEnabled && currentCompanionConnected);
 
   for (const cmd of cmds) {
     if (!CMD_LABELS[cmd.name]) continue;
     const row = document.createElement("div");
     row.className = "hotkey-row";
     const shortcutText =
-      currentSettings.companionEnabled && currentSettings.companionHotkeys?.[cmd.name]
+      usingWindowsHelper && currentSettings.companionHotkeys?.[cmd.name]
         ? `${currentSettings.companionHotkeys[cmd.name]} (Windows)`
-        : cmd.shortcut || "Not set";
+        : cmd.shortcut
+        ? `${cmd.shortcut}${!isFirefox ? " (Global)" : ""}`
+        : "Not set — click Edit Keybinds";
     const labelSpan = document.createElement("span");
     labelSpan.textContent = CMD_LABELS[cmd.name];
     const kbdEl = document.createElement("kbd");
@@ -105,8 +130,8 @@ async function renderHotkeys() {
 }
 
 async function openKeybindEditor() {
-  // On Chrome without Windows Companion, open Chrome's native global shortcuts page
-  if (!isFirefox && !currentSettings.companionEnabled) {
+  const usingWindowsHelper = Boolean(currentSettings.companionEnabled && currentCompanionConnected);
+  if (!isFirefox && !usingWindowsHelper) {
     api.tabs.create({ url: "chrome://extensions/shortcuts" });
     return;
   }
@@ -114,7 +139,7 @@ async function openKeybindEditor() {
   const cmds = await api.commands.getAll();
   draftKeybinds = {};
   for (const name of Object.keys(CMD_LABELS)) {
-    if (currentSettings.companionEnabled) {
+    if (usingWindowsHelper) {
       draftKeybinds[name] = currentSettings.companionHotkeys?.[name] || DEFAULT_HOTKEYS[name];
     } else {
       const found = cmds.find((c) => c.name === name);
@@ -127,7 +152,7 @@ async function openKeybindEditor() {
     : "Editing Firefox shortcuts — click a box and press your combo.";
   els.keybindEditorMsg.textContent = "";
 
-  els.keybindEditorRows.innerHTML = "";
+  els.keybindEditorRows.textContent = "";
   for (const [name, label] of Object.entries(CMD_LABELS)) {
     const row = document.createElement("div");
     row.className = "hotkey-row";
@@ -187,7 +212,7 @@ async function saveKeybinds() {
       for (const [name, shortcut] of Object.entries(draftKeybinds)) {
         try {
           await api.commands.update({ name, shortcut });
-        } catch (err) {
+        } catch (_) {
           els.keybindEditorMsg.textContent = `Firefox rejected "${shortcut}" for ${CMD_LABELS[name]}.`;
           return;
         }
@@ -202,17 +227,53 @@ async function saveKeybinds() {
 }
 
 async function refreshUI() {
-  const [{ settings, lavaPoolSize, companionConnected }, pageStatus] =
+  const [{ settings, spotifyPermissionGranted, lavaPoolSize, companionConnected }, pageStatus] =
     await Promise.all([
       api.runtime.sendMessage({ type: "GET_SETTINGS" }),
       api.runtime.sendMessage({ type: "GET_ACTIVE_STATUS" })
     ]);
 
   currentSettings = settings;
+  currentCompanionConnected = Boolean(companionConnected);
+  const spActive = Boolean(settings.spotifyEnabled && spotifyPermissionGranted);
+  els.optSpotify.checked = spActive;
   els.optAutoDisableYt.checked = settings.autoDisableYtShuffle !== false;
   els.optReduce.checked = Boolean(settings.reduceRepeats);
   els.optLava.checked = Boolean(settings.lavaRandEnabled);
   els.optCompanion.checked = Boolean(settings.companionEnabled);
+
+  if (spActive) {
+    els.spotifyStatus.textContent = "✓ Active for open.spotify.com (drag ⋮⋮ to move bar, — to hide)";
+    els.spotifyBarControls.classList.remove("hidden");
+    els.optSpotifyBar.checked = !settings.spotifyBarHidden;
+  } else {
+    els.spotifyStatus.textContent = "Optional — asks permission for open.spotify.com only when turned on";
+    els.spotifyBarControls.classList.add("hidden");
+  }
+
+  const effectiveTarget = spActive && settings.hotkeyTarget === "spotify" ? "spotify" : "youtube";
+  els.btnTargetYoutube.classList.toggle("is-selected", effectiveTarget === "youtube");
+  els.btnTargetYoutube.setAttribute("aria-checked", String(effectiveTarget === "youtube"));
+  els.btnTargetSpotify.classList.toggle("is-selected", effectiveTarget === "spotify");
+  els.btnTargetSpotify.setAttribute("aria-checked", String(effectiveTarget === "spotify"));
+  els.btnTargetSpotify.disabled = !spActive;
+  els.btnTargetSpotify.title = spActive
+    ? "Route hotkeys to Spotify Web only (ignores YouTube tabs)"
+    : "Turn on Spotify Web above to route hotkeys to Spotify";
+
+  if (!spActive) {
+    els.hotkeyTargetHint.textContent = "Hotkeys control YouTube (turn on Spotify Web above to switch)";
+  } else if (effectiveTarget === "spotify") {
+    els.hotkeyTargetHint.textContent = "Hotkeys control Spotify Web only (YouTube tabs ignored)";
+  } else {
+    els.hotkeyTargetHint.textContent = "Hotkeys control YouTube only (Spotify tabs ignored)";
+  }
+
+  const canSearch = Boolean(pageStatus?.playlistId && pageStatus?.totalTracks > 0);
+  els.btnSearch.disabled = !canSearch;
+  els.btnSearch.textContent = canSearch
+    ? `🔍 Search Loaded Playlist (${fmt(pageStatus.totalTracks)} songs)`
+    : "🔍 Search Loaded Playlist";
 
   if (settings.lavaRandEnabled) {
     els.lavaStatus.textContent = `Lava lamp randomness active · ${lavaPoolSize} extra random bytes ready`;
@@ -222,12 +283,22 @@ async function refreshUI() {
 
   if (settings.companionEnabled) {
     if (companionConnected) {
-      els.companionStatus.textContent = "✓ Connected to Windows Background Hotkeys";
+      els.companionStatus.textContent = "✓ Connected to Windows Background Hotkeys (Alt+F5–F8)";
     } else {
-      els.companionStatus.innerHTML = `Not connected yet — <a href="../onboarding/welcome.html#windows-hotkeys" target="_blank" class="inline-link">see setup guide here</a>`;
+      setStatusWithGuideLink(
+        els.companionStatus,
+        isFirefox
+          ? "Not connected (using Firefox shortcuts) — "
+          : "Not connected (using Chrome global shortcuts) — "
+      );
     }
   } else {
-    els.companionStatus.innerHTML = `Optional — <a href="../onboarding/welcome.html#windows-hotkeys" target="_blank" class="inline-link">see setup guide here</a>`;
+    setStatusWithGuideLink(
+      els.companionStatus,
+      isFirefox
+        ? "Optional for background hotkeys — "
+        : "Optional (only needed for Alt+F5–F8) — "
+    );
   }
 
   const isActive = Boolean(settings.enabled && pageStatus?.playlistId);
@@ -237,25 +308,42 @@ async function refreshUI() {
   els.btnToggle.textContent = settings.enabled ? "Turn Off RawShuffle" : "Turn On RawShuffle";
   els.btnToggle.classList.toggle("is-on", Boolean(settings.enabled));
 
-  if (!pageStatus?.hasYouTubeTab) {
+  const platformName = pageStatus?.platform === "spotify" ? "Spotify Web" : "YouTube";
+
+  if (!pageStatus?.hasMediaTab) {
     els.banner.className = "banner banner-idle";
-    els.bannerTitle.textContent = "No YouTube tab open";
-    els.bannerMeta.textContent = "Open any YouTube playlist to start true random shuffle.";
+    els.bannerTitle.textContent = spActive
+      ? "No YouTube or Spotify tab open"
+      : "No YouTube tab open";
+    els.bannerMeta.textContent = spActive
+      ? "Open any YouTube or Spotify Web playlist to start true random shuffle."
+      : "Open any YouTube playlist (or turn on Spotify Web below).";
+  } else if (pageStatus.ready === false) {
+    els.banner.className = "banner banner-idle";
+    els.bannerTitle.textContent = `${platformName} tab needs a quick refresh`;
+    els.bannerMeta.textContent = "Reload the tab once so RawShuffle can attach.";
   } else if (!pageStatus.playlistId) {
     els.banner.className = "banner banner-idle";
-    els.bannerTitle.textContent = "YouTube open (not in a playlist)";
-    els.bannerMeta.textContent = "Open any playlist to activate RawShuffle.";
+    els.bannerTitle.textContent = `${platformName} open (not in a playlist)`;
+    els.bannerMeta.textContent =
+      pageStatus.platform === "spotify"
+        ? "Open any Spotify playlist, Liked Songs, or album to activate RawShuffle."
+        : "Open any YouTube playlist to activate RawShuffle.";
+  } else if (pageStatus.needsRefreshHint) {
+    els.banner.className = "banner banner-idle";
+    els.bannerTitle.textContent = "Refresh Spotify tab once to connect";
+    els.bannerMeta.textContent = "Reload open.spotify.com so RawShuffle can index all songs.";
   } else if (settings.enabled) {
     els.banner.className = "banner banner-active";
     const pos = pageStatus.currentIndex
       ? `#${fmt(pageStatus.currentIndex)} / ${fmt(pageStatus.totalTracks)}`
       : `${fmt(pageStatus.totalTracks)} songs`;
-    els.bannerTitle.textContent = `✓ RawShuffle is Active (${pos})`;
+    els.bannerTitle.textContent = `✓ RawShuffle Active · ${platformName} (${pos})`;
     els.bannerMeta.textContent = `${pageStatus.currentTitle || "Ready"} · ${pageStatus.lastEntropySource || "True Random"}`;
   } else {
     els.banner.className = "banner banner-idle";
-    els.bannerTitle.textContent = `Playlist Ready (${pageStatus.totalTracks ? fmt(pageStatus.totalTracks) : "?"} songs)`;
-    els.bannerMeta.textContent = "Currently using YouTube's default player. Turn on RawShuffle to take over.";
+    els.bannerTitle.textContent = `${platformName} Ready (${pageStatus.totalTracks ? fmt(pageStatus.totalTracks) : "?"} songs)`;
+    els.bannerMeta.textContent = `Currently using ${platformName}'s default player. Turn on RawShuffle to take over.`;
   }
 
   await renderHotkeys();
@@ -272,6 +360,45 @@ els.btnToggle.addEventListener("click", async () => {
 els.btnPrev.addEventListener("click", () => api.runtime.sendMessage({ type: "POPUP_COMMAND", command: "prev-track" }));
 els.btnPause.addEventListener("click", () => api.runtime.sendMessage({ type: "POPUP_COMMAND", command: "toggle-pause" }));
 els.btnNext.addEventListener("click", () => api.runtime.sendMessage({ type: "POPUP_COMMAND", command: "next-track" }));
+
+els.btnSearch.addEventListener("click", async () => {
+  await api.runtime.sendMessage({ type: "POPUP_COMMAND", command: "open-search" });
+  window.close();
+});
+
+els.optSpotifyBar.addEventListener("change", async () => {
+  await api.runtime.sendMessage({
+    type: "UPDATE_SETTINGS",
+    patch: { spotifyBarHidden: !els.optSpotifyBar.checked }
+  });
+  await refreshUI();
+});
+
+els.btnResetSpBar.addEventListener("click", async () => {
+  await api.runtime.sendMessage({
+    type: "UPDATE_SETTINGS",
+    patch: { spotifyBarHidden: false }
+  });
+  await api.runtime.sendMessage({ type: "POPUP_COMMAND", command: "reset-bar-position", platform: "spotify" });
+  await refreshUI();
+});
+
+els.optSpotify.addEventListener("change", async () => {
+  if (els.optSpotify.checked) {
+    const granted = await api.permissions
+      .request({ origins: SPOTIFY_ORIGINS })
+      .catch(() => false);
+    if (!granted) {
+      els.optSpotify.checked = false;
+      return;
+    }
+  }
+  await api.runtime.sendMessage({
+    type: "UPDATE_SETTINGS",
+    patch: { spotifyEnabled: els.optSpotify.checked }
+  });
+  await refreshUI();
+});
 
 els.optAutoDisableYt.addEventListener("change", async () => {
   await api.runtime.sendMessage({
@@ -314,6 +441,21 @@ els.optCompanion.addEventListener("change", async () => {
   });
   closeKeybindEditor();
   await refreshUI();
+});
+
+async function setHotkeyTarget(target) {
+  await api.runtime.sendMessage({
+    type: "UPDATE_SETTINGS",
+    patch: { hotkeyTarget: target }
+  });
+  await refreshUI();
+}
+
+els.btnTargetYoutube.addEventListener("click", () => setHotkeyTarget("youtube"));
+els.btnTargetSpotify.addEventListener("click", () => {
+  if (!els.btnTargetSpotify.disabled) {
+    setHotkeyTarget("spotify");
+  }
 });
 
 els.btnEditShortcuts.addEventListener("click", () => {

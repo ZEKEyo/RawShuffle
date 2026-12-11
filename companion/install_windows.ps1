@@ -116,7 +116,7 @@ New-Item -Path $FirefoxReg -Force | Out-Null
 Set-ItemProperty -Path $FirefoxReg -Name "(Default)" -Value $FirefoxManifestPath
 Write-Host "[OK] Firefox Background Hotkeys registered!" -ForegroundColor Green
 
-# 2. Register Chrome Native Messaging Host (optional)
+# 2. Register Chrome, Edge, and Brave Native Messaging Hosts
 Write-Host ""
 if (-not $ChromeExtensionId) {
     Write-Host "Using Chrome, Edge, or Brave? Paste your RawShuffle Extension ID below" -ForegroundColor Cyan
@@ -135,10 +135,17 @@ if ($ChromeExtensionId) {
     } | ConvertTo-Json -Depth 4
     Set-Content -Path $ChromeManifestPath -Value $ChromeManifest -Encoding UTF8
 
-    $ChromeReg = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$HostName"
-    New-Item -Path $ChromeReg -Force | Out-Null
-    Set-ItemProperty -Path $ChromeReg -Name "(Default)" -Value $ChromeManifestPath
-    Write-Host "[OK] Chrome Background Hotkeys registered!" -ForegroundColor Green
+    $ChromiumTargets = @(
+        @{ Name = "Chrome"; Path = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$HostName" },
+        @{ Name = "Edge";   Path = "HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\$HostName" },
+        @{ Name = "Brave";  Path = "HKCU:\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\$HostName" }
+    )
+
+    foreach ($target in $ChromiumTargets) {
+        New-Item -Path $target.Path -Force | Out-Null
+        Set-ItemProperty -Path $target.Path -Name "(Default)" -Value $ChromeManifestPath
+        Write-Host "[OK] $($target.Name) Background Hotkeys registered!" -ForegroundColor Green
+    }
 }
 
 Write-Host ""

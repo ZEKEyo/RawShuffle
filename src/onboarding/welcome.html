@@ -50,6 +50,8 @@
       color: #f8fafc;
       font-weight: 600;
     }
+    a { color: #38bdf8; text-decoration: none; }
+    a:hover { text-decoration: underline; }
     .tip { color: #94a3b8; font-size: 13px; margin-top: 8px; }
     .safe-box {
       border-color: rgba(16, 185, 129, 0.45);
@@ -60,7 +62,7 @@
 <body>
   <div class="card">
     <h1>Welcome to RawShuffle</h1>
-    <p>True unbiased random shuffle for YouTube playlists of any size—no 50-song limit, no algorithm bias, and instant song switching.</p>
+    <p>True unbiased random shuffle for YouTube and Spotify Web playlists of any size—no 50-song limit, no algorithm bias, instant playlist search, and seamless song switching.</p>
 
     <div class="step">
       <h2>1. Pin RawShuffle to your Toolbar</h2>
@@ -71,7 +73,7 @@
 
     <div class="step">
       <h2>2. Built-in Keyboard Shortcuts</h2>
-      <p><strong>Chrome / Edge / Brave (works even when minimized):</strong> <kbd>Alt+Shift+Left</kbd> (Previous), <kbd>Alt+Shift+Down</kbd> (Play/Pause), <kbd>Alt+Shift+Right</kbd> (Next). Change them anytime at <code>chrome://extensions/shortcuts</code>.</p>
+      <p><strong>Chrome / Edge / Brave (works even when minimized):</strong> <kbd>Ctrl+Shift+7</kbd> (Previous), <kbd>Ctrl+Shift+8</kbd> (Play/Pause), <kbd>Ctrl+Shift+9</kbd> (Next), <kbd>Ctrl+Shift+0</kbd> (Toggle). Change them anytime at <code>chrome://extensions/shortcuts</code>.</p>
       <p><strong>Firefox (works while Firefox is focused):</strong> <kbd>Alt+F5</kbd> (Previous), <kbd>Alt+F6</kbd> (Play/Pause), <kbd>Alt+F7</kbd> (Next).</p>
     </div>
 
@@ -96,7 +98,7 @@
         <tbody>
           <tr>
             <td><strong>Chrome / Edge / Brave</strong></td>
-            <td><strong>Yes</strong> — <kbd>Alt+Shift+Left</kbd>, <kbd>Alt+Shift+Down</kbd>, <kbd>Alt+Shift+Right</kbd> work unfocused out of the box.</td>
+            <td><strong>Yes</strong> — <kbd>Ctrl+Shift+7</kbd> (Prev), <kbd>Ctrl+Shift+8</kbd> (Pause), <kbd>Ctrl+Shift+9</kbd> (Next), <kbd>Ctrl+Shift+0</kbd> (Toggle) work unfocused out of the box (customizable at <code>chrome://extensions/shortcuts</code>).</td>
             <td><strong>Optional.</strong> Only install it if you specifically want <kbd>Alt+F5</kbd> / <kbd>Alt+F6</kbd> / <kbd>Alt+F7</kbd> (or other <code>F1</code>–<code>F12</code> keys) in the background.</td>
           </tr>
           <tr>
@@ -109,7 +111,7 @@
 
       <h3>Easy 3-Step Install (Takes 30 Seconds)</h3>
       <ol>
-        <li>Download and unzip <code>rawshuffle-windows-companion.zip</code> from the RawShuffle GitHub Releases page.</li>
+        <li>Download and unzip <a href="https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip" target="_blank" rel="noopener noreferrer"><code>rawshuffle-windows-companion.zip</code></a> from the <a href="https://github.com/ZEKEyo/RawShuffle/releases/latest" target="_blank" rel="noopener noreferrer">RawShuffle GitHub Releases page</a>.</li>
         <li>Double-click <code>Install-Windows-Hotkeys.bat</code>. It automatically installs cleanly to <code>%LOCALAPPDATA%\RawShuffle-Hotkeys</code> (no Administrator password required), so you can safely delete the unzipped Downloads folder afterward.</li>
         <li>Click the <strong>RawShuffle</strong> toolbar icon and turn <strong>Windows Background Hotkeys</strong> ON.</li>
       </ol>
@@ -129,7 +131,7 @@
 
     <div class="step" id="supported-platforms">
       <h2>Supported Browsers &amp; Websites</h2>
-      <p>RawShuffle currently focuses on giving YouTube a rock-solid true random shuffle, with more browsers and music platforms planned for the future.</p>
+      <p>RawShuffle supports YouTube, YouTube Music, and Spotify Web out of the box, with additional platforms on the roadmap.</p>
 
       <h3>Browsers</h3>
       <table>
@@ -169,7 +171,11 @@
             <td>✓ Supported now</td>
           </tr>
           <tr>
-            <td><strong>Spotify Web, SoundCloud &amp; more</strong></td>
+            <td><strong>Spotify Web</strong> (<code>open.spotify.com</code>)</td>
+            <td>✓ Supported now (opt-in inside popup)</td>
+          </tr>
+          <tr>
+            <td><strong>SoundCloud &amp; more</strong></td>
             <td>Planned (Roadmap)</td>
           </tr>
         </tbody>
@@ -177,7 +183,7 @@
     </div>
 
     <p class="tip" style="text-align:center; margin-top:24px;">
-      RawShuffle v1.0.12 · <a href="https://github.com/ZEKEyo/RawShuffle" target="_blank" style="color:#38bdf8; text-decoration:none;">View Source &amp; Releases on GitHub</a>
+      RawShuffle v1.1.0 · <a href="https://github.com/ZEKEyo/RawShuffle" target="_blank" style="color:#38bdf8; text-decoration:none;">View Source &amp; Releases on GitHub</a>
     </p>
   </div>
 </body>
