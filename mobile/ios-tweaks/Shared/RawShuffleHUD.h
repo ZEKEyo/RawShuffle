@@ -1,4 +1,4 @@
-// RawShuffleHUD.h — Draggable Floating Pill + Settings & Runtime Diagnostics Sheet
+// RawShuffleHUD.h — Draggable Floating Pill + Settings, Quick-Jump & Runtime Diagnostics Sheet
 #import <UIKit/UIKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <QuartzCore/QuartzCore.h>
@@ -10,6 +10,9 @@ NS_ASSUME_NONNULL_BEGIN
 @interface RawShuffleHUD : NSObject
 @property (nonatomic, copy) NSString *appTag;
 @property (nonatomic, copy, nullable) NSString *(^diagnosticsBuilder)(void);
+@property (nonatomic, copy, nullable) NSString *(^statusLineBuilder)(void);
+@property (nonatomic, copy, nullable) BOOL (^onJumpNext)(void);
+@property (nonatomic, copy, nullable) BOOL (^onJumpPrev)(void);
 @property (nonatomic, strong, nullable) UIButton *pillButton;
 + (instancetype)shared;
 - (void)installWithAppTag:(NSString *)tag diagnosticsBuilder:(NSString *(^)(void))builder;
@@ -116,6 +119,12 @@ NS_ASSUME_NONNULL_BEGIN
         ? [UIColor colorWithRed:167/255.0 green:243/255.0 blue:208/255.0 alpha:1.0]
         : [UIColor colorWithWhite:0.9 alpha:1.0];
     NSString *titleText = s.enabled ? @"✓ RawShuffle" : @"○ RawShuffle";
+    if (s.enabled && self.statusLineBuilder) {
+        NSString *badge = self.statusLineBuilder();
+        if (badge.length > 0) {
+            titleText = [NSString stringWithFormat:@"✓ %@", badge];
+        }
+    }
     if (@available(iOS 15.0, *)) {
         UIButtonConfiguration *cfg = self.pillButton.configuration ?: [UIButtonConfiguration plainButtonConfiguration];
         cfg.contentInsets = NSDirectionalEdgeInsetsMake(6, 12, 6, 12);
@@ -140,6 +149,10 @@ NS_ASSUME_NONNULL_BEGIN
     CGRect f = self.pillButton.frame;
     f.size.height = 34.0;
     f.size.width = MAX(118.0, f.size.width + 8.0);
+    if (self.pillButton.superview) {
+        CGFloat maxX = MAX(8.0, self.pillButton.superview.bounds.size.width - f.size.width - 8.0);
+        if (f.origin.x > maxX) f.origin.x = maxX;
+    }
     self.pillButton.frame = f;
 }
 
@@ -174,15 +187,33 @@ NS_ASSUME_NONNULL_BEGIN
 
     RawShuffleSettings *s = [RawShuffleSettings shared];
     NSString *appVer = NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"] ?: @"?";
-    NSString *msg = [NSString stringWithFormat:@"%@ v%@ · Hardware CSPRNG (SecRandomCopyBytes)\nHooks active: %lu · Shuffles intercepted: %lu",
+    NSString *extraStatus = self.statusLineBuilder ? self.statusLineBuilder() : @"";
+    NSString *msg = [NSString stringWithFormat:@"%@ v%@ · Hardware CSPRNG (SecRandomCopyBytes)%@\nHooks active: %lu · Random jumps/shuffles: %lu",
                      self.appTag ?: @"RawShuffle",
                      appVer,
+                     extraStatus.length ? [NSString stringWithFormat:@"\nPlaylist: %@", extraStatus] : @"",
                      (unsigned long)s.hookLog.count,
                      (unsigned long)s.shuffleCount];
 
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"RawShuffle (LiveContainer Dylib)"
                                                                    message:msg
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
+
+    if (self.onJumpNext && s.enabled) {
+        [sheet addAction:[UIAlertAction actionWithTitle:@"⏭ Jump to Random Song (Keep Order)"
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(__unused UIAlertAction *a) {
+            self.onJumpNext();
+        }]];
+    }
+
+    if (self.onJumpPrev && s.enabled) {
+        [sheet addAction:[UIAlertAction actionWithTitle:@"⏮ Previous Shuffled Song"
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(__unused UIAlertAction *a) {
+            self.onJumpPrev();
+        }]];
+    }
 
     [sheet addAction:[UIAlertAction actionWithTitle:(s.enabled ? @"Disable RawShuffle (Currently ON)" : @"Enable RawShuffle (Currently OFF)")
                                               style:UIAlertActionStyleDefault
