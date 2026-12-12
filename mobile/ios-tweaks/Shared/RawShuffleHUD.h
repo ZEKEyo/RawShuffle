@@ -1,5 +1,7 @@
 // RawShuffleHUD.h — Draggable Floating Pill + Settings & Runtime Diagnostics Sheet
 #import <UIKit/UIKit.h>
+#import <CoreGraphics/CoreGraphics.h>
+#import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #import "RawShuffleCore.h"
 
@@ -78,7 +80,11 @@ NS_ASSUME_NONNULL_BEGIN
         btn.layer.shadowRadius = 8.0;
         btn.layer.shadowOffset = CGSizeMake(0, 3);
         btn.titleLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightSemibold];
-        btn.contentEdgeInsets = UIEdgeInsetsMake(6, 12, 6, 12);
+        if (@available(iOS 15.0, *)) {
+            UIButtonConfiguration *cfg = [UIButtonConfiguration plainButtonConfiguration];
+            cfg.contentInsets = NSDirectionalEdgeInsetsMake(6, 12, 6, 12);
+            btn.configuration = cfg;
+        }
         [btn addTarget:self action:@selector(handlePillTap) forControlEvents:UIControlEventTouchUpInside];
 
         UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
@@ -106,14 +112,27 @@ NS_ASSUME_NONNULL_BEGIN
     if (!self.pillButton) return;
     RawShuffleSettings *s = [RawShuffleSettings shared];
     self.pillButton.hidden = !s.showFloatingPill;
+    UIColor *fgColor = s.enabled
+        ? [UIColor colorWithRed:167/255.0 green:243/255.0 blue:208/255.0 alpha:1.0]
+        : [UIColor colorWithWhite:0.9 alpha:1.0];
+    NSString *titleText = s.enabled ? @"✓ RawShuffle" : @"○ RawShuffle";
+    if (@available(iOS 15.0, *)) {
+        UIButtonConfiguration *cfg = self.pillButton.configuration ?: [UIButtonConfiguration plainButtonConfiguration];
+        cfg.contentInsets = NSDirectionalEdgeInsetsMake(6, 12, 6, 12);
+        NSDictionary *attrs = @{
+            NSFontAttributeName: [UIFont systemFontOfSize:12.0 weight:UIFontWeightSemibold],
+            NSForegroundColorAttributeName: fgColor
+        };
+        cfg.attributedTitle = [[NSAttributedString alloc] initWithString:titleText attributes:attrs];
+        self.pillButton.configuration = cfg;
+    } else {
+        [self.pillButton setTitle:titleText forState:UIControlStateNormal];
+        [self.pillButton setTitleColor:fgColor forState:UIControlStateNormal];
+    }
     if (s.enabled) {
-        [self.pillButton setTitle:@"✓ RawShuffle" forState:UIControlStateNormal];
-        [self.pillButton setTitleColor:[UIColor colorWithRed:167/255.0 green:243/255.0 blue:208/255.0 alpha:1.0] forState:UIControlStateNormal];
         self.pillButton.backgroundColor = [UIColor colorWithRed:6/255.0 green:46/255.0 blue:32/255.0 alpha:0.92];
         self.pillButton.layer.borderColor = [UIColor colorWithRed:16/255.0 green:185/255.0 blue:129/255.0 alpha:0.85].CGColor;
     } else {
-        [self.pillButton setTitle:@"○ RawShuffle" forState:UIControlStateNormal];
-        [self.pillButton setTitleColor:[UIColor colorWithWhite:0.9 alpha:1.0] forState:UIControlStateNormal];
         self.pillButton.backgroundColor = [UIColor colorWithRed:15/255.0 green:23/255.0 blue:42/255.0 alpha:0.88];
         self.pillButton.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.25].CGColor;
     }
@@ -135,7 +154,7 @@ NS_ASSUME_NONNULL_BEGIN
     c.x = MIN(MAX(halfW, c.x), sup.bounds.size.width - halfW);
     c.y = MIN(MAX(sup.safeAreaInsets.top + halfH, c.y), sup.bounds.size.height - sup.safeAreaInsets.bottom - halfH);
     v.center = c;
-    [pan setTranslation:CGPointZero inView:sup];
+    [pan setTranslation:CGPointMake(0.0, 0.0) inView:sup];
 }
 
 - (void)handlePillTap {

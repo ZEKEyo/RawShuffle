@@ -15,11 +15,9 @@ targets:
     platform: iOS
     sources:
       - path: Sources/RawShuffleApp
-    resources:
       - path: Resources/Assets.xcassets
       - path: Resources/RawShuffle.user.js
-    info:
-      path: Info.plist
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.zekeyo.rawshuffle.player
