@@ -12,6 +12,7 @@ const DEFAULT_SETTINGS = {
   lavaRandUrl: "https://csprng.xyz/v1/api",
   spotifyEnabled: false,        // Optional Spotify Web support
   spotifyBarHidden: false,      // Optional hide floating bar on Spotify Web
+  ytBarFloating: false,         // Optional movable floating bar on desktop YouTube
   hotkeyTarget: "youtube",      // Exclusive hotkey target: "youtube" | "spotify"
   companionEnabled: false,      // Optional Windows Background Hotkeys helper
   companionHotkeys: {

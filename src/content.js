@@ -1,15 +1,20 @@
 (() => {
   const api = typeof browser !== "undefined" ? browser : chrome;
 
-  const SESSION_KEY_PREFIX = "rawshuffle_state_v6_";
+  const SESSION_KEY_PREFIX = "rawshuffle_state_v8_";
   const AUTOPLAY_FLAG_KEY = "rawshuffle_force_autoplay";
+  const BAR_POS_KEY = `rawshuffle_bar_pos_v1_${window.location.hostname}`;
+  const BAR_COLLAPSED_KEY = `rawshuffle_bar_collapsed_v1_${window.location.hostname}`;
+
   const isMobileYouTube = window.location.hostname === "m.youtube.com";
+  const isYouTubeMusic = window.location.hostname === "music.youtube.com";
 
   let settings = {
     enabled: false,
     autoDisableYtShuffle: true,
     reduceRepeats: false,
-    lavaRandEnabled: false
+    lavaRandEnabled: false,
+    ytBarFloating: false
   };
 
   let currentPlaylistId = null;
@@ -24,8 +29,16 @@
   let ytShuffleBlockedCount = 0;
   let isNavigating = false;
   let attachedVideo = null;
+  let isDraggingBar = false;
+  let isBarCollapsed = false;
+  let livePlayerVideoId = null;
+  let declaredPlaylistTotal = null;
 
-  // Inject main-world SPA navigation bridge once
+  try {
+    isBarCollapsed = localStorage.getItem(BAR_COLLAPSED_KEY) === "1";
+  } catch (_) {}
+
+  // Inject main-world SPA navigation & ytcfg bridge once
   function injectPageBridge() {
     if (document.getElementById("rawshuffle-page-bridge")) return;
     const s = document.createElement("script");
@@ -34,9 +47,57 @@
     (document.head || document.documentElement).appendChild(s);
   }
 
+  function requestLiveYtCfg(timeoutMs = 550) {
+    return new Promise((resolve) => {
+      injectPageBridge();
+      const requestId = `cfg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      let done = false;
+      const timer = setTimeout(() => {
+        if (done) return;
+        done = true;
+        window.removeEventListener("message", onMsg);
+        resolve(null);
+      }, timeoutMs);
+
+      function onMsg(event) {
+        if (event.source !== window) return;
+        const d = event.data;
+        if (!d || d.type !== "RAWSHUFFLE_YTCFG_DATA" || d.requestId !== requestId) return;
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        window.removeEventListener("message", onMsg);
+        resolve(d.cfg || null);
+      }
+
+      window.addEventListener("message", onMsg);
+      window.postMessage({ type: "RAWSHUFFLE_GET_YTCFG", requestId }, window.location.origin);
+    });
+  }
+
   function syncMediaSessionState() {
     const active = Boolean(settings.enabled && getPlaylistIdFromUrl());
     window.postMessage({ type: "RAWSHUFFLE_MEDIA_SESSION_STATE", active }, "*");
+    syncNativeNowPlaying();
+  }
+
+  function syncNativeNowPlaying() {
+    try {
+      const handler = window.webkit?.messageHandlers?.rawshuffleNowPlaying;
+      if (!handler) return;
+      const curIdx = getCurrentTrackIndex();
+      const track = curIdx >= 0 ? playlistTracks[curIdx] : null;
+      const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      handler.postMessage({
+        title: track?.title || document.title.replace(/\s*-\s*YouTube(\s+Music)?$/i, "").trim() || "RawShuffle",
+        artist: track?.artist || track?.channel || (isYouTubeMusic ? "YouTube Music" : "YouTube"),
+        playing: Boolean(video && !video.paused && !video.ended),
+        duration: video && Number.isFinite(video.duration) ? video.duration : 0,
+        currentTime: video && Number.isFinite(video.currentTime) ? video.currentTime : 0,
+        index: curIdx >= 0 ? curIdx + 1 : 0,
+        total: playlistTracks.length
+      });
+    } catch (_) {}
   }
 
   function getPlaylistIdFromUrl(urlStr = window.location.href) {
@@ -57,14 +118,46 @@
     }
   }
 
-  function getCurrentTrackIndex() {
-    const vid = getVideoIdFromUrl();
-    if (!vid || !playlistTracks.length) return -1;
-    const urlIdx = parseInt(new URL(window.location.href).searchParams.get("index") || "", 10);
-    if (!Number.isNaN(urlIdx) && playlistTracks[urlIdx - 1]?.videoId === vid) {
-      return urlIdx - 1;
+  function getActiveVideoId() {
+    const urlVid = getVideoIdFromUrl();
+    if (isYouTubeMusic) {
+      if (livePlayerVideoId) return livePlayerVideoId;
+      if (urlVid) return urlVid;
+      // DOM fallback for YouTube Music bottom player bar link
+      try {
+        const titleLink = document.querySelector('ytmusic-player-bar a[href*="watch?v="]');
+        if (titleLink?.href) {
+          const v = getVideoIdFromUrl(titleLink.href);
+          if (v) return v;
+        }
+      } catch (_) {}
+      return null;
     }
-    return playlistTracks.findIndex((t) => t.videoId === vid);
+    return urlVid || livePlayerVideoId || null;
+  }
+
+  function getCurrentTrackIndex() {
+    if (!playlistTracks.length) return -1;
+    const vid = getActiveVideoId();
+    if (vid) {
+      const urlIdx = parseInt(new URL(window.location.href).searchParams.get("index") || "", 10);
+      if (!Number.isNaN(urlIdx) && playlistTracks[urlIdx - 1]?.videoId === vid) {
+        return urlIdx - 1;
+      }
+      const byVid = playlistTracks.findIndex((t) => t.videoId === vid);
+      if (byVid >= 0) return byVid;
+    }
+
+    // Secondary fallback on YouTube Music: match currently playing title in ytmusic-player-bar
+    if (isYouTubeMusic) {
+      const barTitle = document.querySelector("ytmusic-player-bar yt-formatted-string.title")?.textContent?.trim();
+      if (barTitle) {
+        const norm = barTitle.toLowerCase();
+        const byTitle = playlistTracks.findIndex((t) => (t.title || "").trim().toLowerCase() === norm);
+        if (byTitle >= 0) return byTitle;
+      }
+    }
+    return -1;
   }
 
   function saveSessionState(playlistId) {
@@ -101,11 +194,9 @@
   }
 
   // -------------------------------------------------------------------------
-  // Full 2,472+ Playlist Indexer (Supports all modern YouTube continuation formats)
+  // Full 2,500+ Playlist Indexer (Public, Unlisted, Private, Liked Videos & YT Music)
   // -------------------------------------------------------------------------
   function decodeJsSingleQuotedJson(html, quoteIdx) {
-    // Mobile YouTube (m.youtube.com) frequently embeds ytInitialData as a single-quoted
-    // hex-escaped string literal: var ytInitialData = '\x7b\x22...\x7d';
     let out = "";
     let i = quoteIdx + 1;
     while (i < html.length) {
@@ -161,11 +252,9 @@
     const idx = html.indexOf(marker);
     if (idx === -1) return null;
 
-    // Skip whitespace after marker
     let p = idx + marker.length;
     while (p < html.length && /\s/.test(html[p])) p++;
 
-    // Handle mobile YouTube single-quoted hex-escaped payload
     if (html[p] === "'") {
       const parsed = decodeJsSingleQuotedJson(html, p);
       if (parsed) return parsed;
@@ -210,17 +299,50 @@
     return m ? decodeURIComponent(m[1]) : null;
   }
 
-  async function computeSapisidHash() {
-    const sapisid = getCookie("SAPISID") || getCookie("__Secure-3PAPISID");
-    if (!sapisid || !crypto?.subtle) return null;
-    const ts = Math.floor(Date.now() / 1000);
-    const origin = window.location.origin;
-    const msg = `${ts} ${sapisid} ${origin}`;
-    const hashBuf = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(msg));
-    const hashHex = Array.from(new Uint8Array(hashBuf))
+  async function sha1Hex(str) {
+    const hashBuf = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(str));
+    return Array.from(new Uint8Array(hashBuf))
       .map((b) => b.toString(16).padStart(2, "0"))
       .join("");
-    return `SAPISIDHASH ${ts}_${hashHex}`;
+  }
+
+  /**
+   * Generates modern YouTube Authorization headers for authenticated private playlists & Liked Videos:
+   * - Primary (2025/2026 _u format when DATASYNC_ID / USER_SESSION_ID is present):
+   *   SAPISIDHASH {ts}_{sha1(seed ts cookie origin)}_u SAPISID1PHASH ..._u SAPISID3PHASH ..._u
+   * - Fallback (classic 3-token format without seed):
+   *   SAPISIDHASH {ts}_{sha1(ts cookie origin)} SAPISID1PHASH ... SAPISID3PHASH ...
+   */
+  async function buildYouTubeAuthCandidates(origin, userSeed) {
+    if (!crypto?.subtle) return [];
+    const sapisid = getCookie("SAPISID");
+    const sapisid1p = getCookie("__Secure-1PAPISID");
+    const sapisid3p = getCookie("__Secure-3PAPISID");
+    const primaryCookie = sapisid || sapisid3p || sapisid1p;
+    if (!primaryCookie) return [];
+
+    const ts = Math.floor(Date.now() / 1000);
+    const makeHeader = async (seed) => {
+      const parts = [];
+      const suffix = seed ? "_u" : "";
+      const hashOne = async (cookieVal) => {
+        const msg = seed ? `${seed} ${ts} ${cookieVal} ${origin}` : `${ts} ${cookieVal} ${origin}`;
+        const h = await sha1Hex(msg);
+        return `${ts}_${h}${suffix}`;
+      };
+      if (primaryCookie) parts.push(`SAPISIDHASH ${await hashOne(primaryCookie)}`);
+      if (sapisid1p) parts.push(`SAPISID1PHASH ${await hashOne(sapisid1p)}`);
+      if (sapisid3p) parts.push(`SAPISID3PHASH ${await hashOne(sapisid3p)}`);
+      return parts.join(" ");
+    };
+
+    const candidates = [];
+    const cleanSeed = typeof userSeed === "string" ? userSeed.split("||")[0].trim() : "";
+    if (cleanSeed) {
+      candidates.push(await makeHeader(cleanSeed));
+    }
+    candidates.push(await makeHeader(""));
+    return candidates;
   }
 
   function extractContinuationTokens(obj, outSet) {
@@ -235,9 +357,7 @@
     if (obj.nextContinuationData && typeof obj.nextContinuationData.continuation === "string") {
       outSet.add(obj.nextContinuationData.continuation);
     }
-    if (obj.reloadContinuationData && typeof obj.reloadContinuationData.continuation === "string") {
-      outSet.add(obj.reloadContinuationData.continuation);
-    }
+    // Intentionally ignore reloadContinuationData (used by Suggestions 'Refresh' buttons)
     for (const k of Object.keys(obj)) {
       extractContinuationTokens(obj[k], outSet);
     }
@@ -251,6 +371,9 @@
         if (res) return res;
       }
       return null;
+    }
+    if (obj.playlistItemData && typeof obj.playlistItemData.videoId === "string") {
+      return obj.playlistItemData.videoId;
     }
     if (obj.watchEndpoint && typeof obj.watchEndpoint.videoId === "string") {
       return obj.watchEndpoint.videoId;
@@ -322,6 +445,232 @@
     return "";
   }
 
+  function normalizePlaylistId(pid) {
+    const s = String(pid || "").trim();
+    return s.startsWith("VL") && s.length > 2 ? s.slice(2) : s;
+  }
+
+  function findWatchPlaylistId(obj) {
+    if (!obj || typeof obj !== "object") return null;
+    if (obj.watchEndpoint && typeof obj.watchEndpoint.playlistId === "string") {
+      return obj.watchEndpoint.playlistId;
+    }
+    if (Array.isArray(obj)) {
+      for (const el of obj) {
+        const res = findWatchPlaylistId(el);
+        if (res) return res;
+      }
+      return null;
+    }
+    for (const k of Object.keys(obj)) {
+      if (k === "menu" || k === "thumbnail" || k === "trackingParams") continue;
+      const res = findWatchPlaylistId(obj[k]);
+      if (res) return res;
+    }
+    return null;
+  }
+
+  function extractMusicResponsiveItem(mr, expectedPlaylistId = null) {
+    if (!mr || typeof mr !== "object") return null;
+    const playWatch =
+      mr.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint ||
+      null;
+    const vid = mr.playlistItemData?.videoId || playWatch?.videoId || findFirstVideoInItem(mr);
+    if (!vid || !/^[a-zA-Z0-9_-]{11}$/.test(vid)) return null;
+
+    // Verify item belongs to this playlist (rejects Suggestions / Radio RDAMVM tracks)
+    if (expectedPlaylistId) {
+      const targetNorm = normalizePlaylistId(expectedPlaylistId);
+      const itemPidRaw = playWatch?.playlistId || findWatchPlaylistId(mr);
+      if (itemPidRaw) {
+        const itemNorm = normalizePlaylistId(itemPidRaw);
+        if (itemNorm !== targetNorm) {
+          return null;
+        }
+      }
+    }
+
+    const cols = Array.isArray(mr.flexColumns) ? mr.flexColumns : [];
+    const col0 = extractTextNode(cols[0]?.musicResponsiveListItemFlexColumnRenderer?.text);
+    const col1Runs = cols[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs;
+    let artist = "";
+    if (Array.isArray(col1Runs) && col1Runs.length > 0) {
+      const nonSep = col1Runs
+        .map((r) => (r.text || "").trim())
+        .filter((t) => t && t !== "•" && t !== "·" && t !== "&" && t !== ",");
+      artist = nonSep[0] || "";
+    } else {
+      artist = extractTextNode(cols[1]?.musicResponsiveListItemFlexColumnRenderer?.text);
+    }
+    const col2 = extractTextNode(cols[2]?.musicResponsiveListItemFlexColumnRenderer?.text);
+
+    return {
+      videoId: vid,
+      title: col0 || findFirstTitleInItem(mr) || "Untitled",
+      artist: cleanYouTubeArtistName(artist),
+      channel: artist,
+      album: col2 || ""
+    };
+  }
+
+  // Extract exact declared song/video count from YouTube Music or YouTube playlist header
+  function extractDeclaredPlaylistCount(rootNode) {
+    let found = null;
+    const visit = (node) => {
+      if (!node || typeof node !== "object" || found !== null) return;
+      if (Array.isArray(node)) {
+        for (const el of node) visit(el);
+        return;
+      }
+      // Check header renderers only
+      const header =
+        node.musicResponsiveHeaderRenderer ||
+        node.musicDetailHeaderRenderer ||
+        node.playlistHeaderRenderer;
+      if (header) {
+        const textBlocks = [header.secondSubtitle, header.subtitle, header.numVideosText, header.stats];
+        const checkText = (txt) => {
+          if (!txt) return;
+          // Match exact integer counts like "2,472 songs", "350 tracks", "128 videos" (skip "1.2K")
+          const m = txt.match(/(\d{1,3}(?:,\d{3})*|\d+)\s+(?:songs?|tracks?|videos?|items?)/i);
+          if (m) {
+            const n = parseInt(m[1].replace(/,/g, ""), 10);
+            if (Number.isFinite(n) && n > 0) found = n;
+          }
+        };
+        for (const tb of textBlocks) {
+          if (!tb) continue;
+          if (Array.isArray(tb)) {
+            tb.forEach((x) => checkText(extractTextNode(x)));
+          } else {
+            if (Array.isArray(tb.runs)) {
+              tb.runs.forEach((r) => checkText(r.text || ""));
+            }
+            checkText(extractTextNode(tb));
+          }
+          if (found !== null) return;
+        }
+      }
+      for (const k of Object.keys(node)) {
+        if (k === "musicPlaylistShelfRenderer" || k === "musicShelfRenderer" || k === "musicCarouselShelfRenderer") {
+          continue;
+        }
+        visit(node[k]);
+      }
+    };
+    visit(rootNode);
+    return found;
+  }
+
+  /**
+   * Strict YouTube Music Playlist-Only Extractor:
+   * - Initial browse: reads ONLY from musicPlaylistShelfRenderer (or untitled album musicShelfRenderer).
+   *   NEVER touches outer sectionListRenderer.continuations, Suggestions (musicShelfRenderer),
+   *   Related playlists (musicCarouselShelfRenderer), or reloadContinuationData ("Refresh").
+   * - Continuation browse: reads ONLY from musicPlaylistShelfContinuation and appendContinuationItemsAction.
+   *   NEVER touches sectionListContinuation or Suggestions continuations.
+   */
+  function collectYtmPlaylistOnly(json, expectedPlaylistId, itemsOut, contOutSet, isContinuation = false) {
+    if (!json || typeof json !== "object") return;
+
+    const addFromContents = (contents) => {
+      if (!Array.isArray(contents)) return;
+      for (const entry of contents) {
+        if (!entry || typeof entry !== "object") continue;
+        if (entry.continuationItemRenderer) {
+          const tok = entry.continuationItemRenderer.continuationEndpoint?.continuationCommand?.token;
+          if (typeof tok === "string" && tok) contOutSet.add(tok);
+          continue;
+        }
+        const mr = entry.musicResponsiveListItemRenderer;
+        if (mr) {
+          const parsed = extractMusicResponsiveItem(mr, expectedPlaylistId);
+          if (parsed) {
+            itemsOut.push({ ...parsed, index: itemsOut.length + 1 });
+          }
+        }
+      }
+    };
+
+    const addShelfContinuations = (shelf) => {
+      if (!shelf || typeof shelf !== "object") return;
+      if (Array.isArray(shelf.continuations)) {
+        for (const c of shelf.continuations) {
+          const tok = c?.nextContinuationData?.continuation;
+          if (typeof tok === "string" && tok) contOutSet.add(tok);
+        }
+      }
+    };
+
+    if (isContinuation) {
+      // 1. Classic YTM playlist shelf continuation
+      const shelfCont = json.continuationContents?.musicPlaylistShelfContinuation;
+      if (shelfCont) {
+        addFromContents(shelfCont.contents);
+        addShelfContinuations(shelfCont);
+      }
+
+      // 2. Modern YTM appendContinuationItemsAction (ignore suggestions/section targets)
+      const actions = json.onResponseReceivedActions;
+      if (Array.isArray(actions)) {
+        for (const act of actions) {
+          const append = act?.appendContinuationItemsAction;
+          if (!append || !Array.isArray(append.continuationItems)) continue;
+          const targetId = String(append.targetId || "").toLowerCase();
+          if (targetId.includes("suggest") || targetId.includes("related") || targetId.includes("recommend")) {
+            continue;
+          }
+          addFromContents(append.continuationItems);
+        }
+      }
+      return;
+    }
+
+    // Initial browse response: locate musicPlaylistShelfRenderer strictly
+    const playlistShelves = [];
+    const fallbackAlbumShelves = [];
+
+    const findShelves = (node) => {
+      if (!node || typeof node !== "object") return;
+      if (Array.isArray(node)) {
+        for (const el of node) findShelves(el);
+        return;
+      }
+      if (node.musicCarouselShelfRenderer || node.musicTwoRowItemRenderer) return;
+      if (node.musicPlaylistShelfRenderer) {
+        playlistShelves.push(node.musicPlaylistShelfRenderer);
+        return;
+      }
+      if (node.musicShelfRenderer) {
+        // Keep only untitled album shelves (OLAK5uy_...); reject "Suggestions" / "Recommended" shelves
+        const shelfTitle = extractTextNode(node.musicShelfRenderer.title).toLowerCase();
+        const isSuggestions =
+          shelfTitle.includes("suggest") ||
+          shelfTitle.includes("recommend") ||
+          shelfTitle.includes("related") ||
+          Boolean(node.musicShelfRenderer.bottomEndpoint);
+        if (!isSuggestions) {
+          fallbackAlbumShelves.push(node.musicShelfRenderer);
+        }
+        return;
+      }
+      for (const k of Object.keys(node)) {
+        if (k === "header" || k === "topbar" || k === "microformat" || k === "responseContext" || k === "frameworkUpdates") {
+          continue;
+        }
+        findShelves(node[k]);
+      }
+    };
+
+    findShelves(json);
+
+    const shelvesToUse = playlistShelves.length > 0 ? playlistShelves : fallbackAlbumShelves.slice(0, 1);
+    for (const shelf of shelvesToUse) {
+      addFromContents(shelf.contents);
+      addShelfContinuations(shelf);
+    }
+  }
+
   function collectPlaylistItemsAndContinuation(node, itemsOut, contOutSet) {
     if (!node || typeof node !== "object") return;
     if (Array.isArray(node)) {
@@ -329,7 +678,12 @@
       return;
     }
 
-    // 1. Classic playlistVideoRenderer / playlistPanelVideoRenderer (desktop & mobile)
+    // Skip recommended/related carousels & shelves on YT Music so they never mix into the playlist
+    if (node.musicCarouselShelfRenderer || node.musicTwoRowItemRenderer) {
+      return;
+    }
+
+    // 1. Classic playlistVideoRenderer / playlistPanelVideoRenderer (desktop, mobile & queue)
     const r = node.playlistVideoRenderer || node.playlistPanelVideoRenderer;
     if (r && r.videoId) {
       const title =
@@ -351,7 +705,20 @@
       return;
     }
 
-    // 2. Modern YouTube lockupViewModel (2025/2026 playlist continuation format)
+    // 2. YouTube Music musicResponsiveListItemRenderer
+    const mr = node.musicResponsiveListItemRenderer;
+    if (mr) {
+      const parsed = extractMusicResponsiveItem(mr);
+      if (parsed) {
+        itemsOut.push({
+          ...parsed,
+          index: itemsOut.length + 1
+        });
+      }
+      return;
+    }
+
+    // 3. Modern YouTube lockupViewModel (2025/2026 playlist continuation format)
     const lv = node.lockupViewModel;
     if (lv) {
       const vid = findFirstVideoInItem(lv);
@@ -368,7 +735,7 @@
       }
     }
 
-    // 3. Direct appendContinuationItemsAction -> continuationItems array (catches any item renderer)
+    // 4. Direct appendContinuationItemsAction -> continuationItems array
     if (Array.isArray(node.continuationItems)) {
       for (const item of node.continuationItems) {
         if (!item || typeof item !== "object") continue;
@@ -376,7 +743,12 @@
           extractContinuationTokens(item.continuationItemRenderer, contOutSet);
           continue;
         }
-        if (item.playlistVideoRenderer?.videoId) {
+        if (
+          item.playlistVideoRenderer?.videoId ||
+          item.playlistPanelVideoRenderer?.videoId ||
+          item.musicResponsiveListItemRenderer ||
+          item.lockupViewModel
+        ) {
           collectPlaylistItemsAndContinuation(item, itemsOut, contOutSet);
           continue;
         }
@@ -397,13 +769,13 @@
       return;
     }
 
-    // 4. Continuation inside a continuationItemRenderer
+    // 5. Continuation inside a continuationItemRenderer
     if (node.continuationItemRenderer) {
       extractContinuationTokens(node.continuationItemRenderer, contOutSet);
       return;
     }
 
-    // 5. Legacy / alternate continuations array
+    // 6. Legacy / YT Music continuations arrays
     if (Array.isArray(node.continuations)) {
       extractContinuationTokens(node.continuations, contOutSet);
     }
@@ -422,12 +794,78 @@
         key === "microformat" ||
         key === "topbar" ||
         key === "responseContext" ||
-        key === "frameworkUpdates"
+        key === "frameworkUpdates" ||
+        key === "musicCarouselShelfRenderer"
       ) {
         continue;
       }
       collectPlaylistItemsAndContinuation(node[key], itemsOut, contOutSet);
     }
+  }
+
+  async function fetchInnerTubeBrowse({
+    apiOrigin,
+    apiKey,
+    clientNameId,
+    clientNameStr,
+    clientVersion,
+    visitorData,
+    sessionIndex,
+    delegatedSessionId,
+    hl,
+    gl,
+    authCandidates,
+    bodyPayload,
+    extraQuery = ""
+  }) {
+    const baseHeaders = {
+      "Content-Type": "application/json",
+      "X-YouTube-Client-Name": String(clientNameId),
+      "X-YouTube-Client-Version": clientVersion,
+      "X-Origin": apiOrigin,
+      "X-Goog-AuthUser": sessionIndex != null ? String(sessionIndex) : "0"
+    };
+    if (visitorData) baseHeaders["X-Goog-Visitor-Id"] = visitorData;
+    if (delegatedSessionId) baseHeaders["X-Goog-PageId"] = delegatedSessionId;
+    if (authCandidates.length > 0) baseHeaders["X-YouTube-Bootstrap-Logged-In"] = "true";
+
+    const contextClient = {
+      clientName: clientNameStr,
+      clientVersion,
+      ...(visitorData ? { visitorData } : {}),
+      ...(hl ? { hl } : {}),
+      ...(gl ? { gl } : {})
+    };
+    const contextUser = {
+      lockedSafetyMode: false,
+      ...(delegatedSessionId ? { onBehalfOfUser: delegatedSessionId } : {})
+    };
+
+    const reqBody = JSON.stringify({
+      context: {
+        client: contextClient,
+        user: contextUser
+      },
+      ...bodyPayload
+    });
+
+    const reqUrl = `${apiOrigin}/youtubei/v1/browse?key=${encodeURIComponent(apiKey)}&prettyPrint=false${extraQuery}`;
+
+    // Try authenticated candidates first (_u multi-token -> classic multi-token), then unauthenticated fallback
+    const headerAttempts = [...authCandidates.map((auth) => ({ ...baseHeaders, Authorization: auth })), baseHeaders];
+    let lastRes = null;
+    for (const headers of headerAttempts) {
+      const res = await fetch(reqUrl, {
+        method: "POST",
+        credentials: "include",
+        headers,
+        body: reqBody
+      });
+      lastRes = res;
+      if (res.ok) return res;
+      if (res.status !== 401 && res.status !== 403) break;
+    }
+    return lastRes;
   }
 
   async function indexFullPlaylist(playlistId, forceRefresh = false) {
@@ -448,89 +886,210 @@
     renderUI();
 
     try {
-      const apiOrigin = isMobileYouTube ? "https://m.youtube.com" : "https://www.youtube.com";
-      const resp = await fetch(`${apiOrigin}/playlist?list=${encodeURIComponent(playlistId)}`, {
-        credentials: "include"
-      });
-      if (!resp.ok) throw new Error(`Could not load playlist (${resp.status})`);
-      const html = await resp.text();
+      // ALWAYS same-origin so www.youtube.com, m.youtube.com, AND music.youtube.com never hit CORS!
+      const apiOrigin = window.location.origin;
+      const liveCfg = await requestLiveYtCfg();
 
-      const initialData =
-        extractJsonAfterMarker(html, "var ytInitialData =") ||
-        extractJsonAfterMarker(html, 'window["ytInitialData"] =') ||
-        extractJsonAfterMarker(html, "ytInitialData =");
-
-      if (!initialData) throw new Error("Could not read playlist data");
-
-      const apiKeyMatch = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
-      const clientVerMatch = html.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/);
-      const clientNameIdMatch = html.match(/"INNERTUBE_CONTEXT_CLIENT_NAME":(\d+)/);
-      const visitorMatch = html.match(/"VISITOR_DATA":"([^"]+)"/);
-
-      const apiKey = apiKeyMatch ? apiKeyMatch[1] : null;
-      const clientVersion = clientVerMatch ? clientVerMatch[1] : "2.20261201.00.00";
-      const clientNameId = clientNameIdMatch ? clientNameIdMatch[1] : isMobileYouTube ? "2" : "1";
-      const clientNameStr = clientNameId === "2" ? "MWEB" : "WEB";
-      const visitorData = visitorMatch ? visitorMatch[1] : undefined;
+      let apiKey = liveCfg?.apiKey || null;
+      let clientVersion = liveCfg?.clientVersion || (isYouTubeMusic ? "1.20261201.01.00" : "2.20261201.00.00");
+      let clientNameId = liveCfg?.clientNameId || (isYouTubeMusic ? "67" : isMobileYouTube ? "2" : "1");
+      let clientNameStr = liveCfg?.clientNameStr || (clientNameId === "67" ? "WEB_REMIX" : clientNameId === "2" ? "MWEB" : "WEB");
+      let visitorData = liveCfg?.visitorData || undefined;
+      let sessionIndex = liveCfg?.sessionIndex ?? "0";
+      let delegatedSessionId = liveCfg?.delegatedSessionId || null;
+      let userSeed = liveCfg?.datasyncId || liveCfg?.userSessionId || "";
+      let hl = liveCfg?.hl;
+      let gl = liveCfg?.gl;
 
       const items = [];
       const initialConts = new Set();
-      collectPlaylistItemsAndContinuation(initialData, items, initialConts);
 
+      // Helper to enrich ytcfg fields from HTML when liveCfg was incomplete
+      const parseCfgFromHtml = (html) => {
+        if (!apiKey) apiKey = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/)?.[1] || null;
+        const cv = html.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/)?.[1];
+        if (!liveCfg?.clientVersion && cv) clientVersion = cv;
+        const cnId = html.match(/"INNERTUBE_CONTEXT_CLIENT_NAME":(\d+)/)?.[1];
+        if (!liveCfg?.clientNameId && cnId) {
+          clientNameId = cnId;
+          clientNameStr = cnId === "67" ? "WEB_REMIX" : cnId === "2" ? "MWEB" : "WEB";
+        }
+        if (!visitorData) visitorData = html.match(/"VISITOR_DATA":"([^"]+)"/)?.[1] || undefined;
+        const si = html.match(/"SESSION_INDEX":"([^"]*)"/)?.[1];
+        if (si !== undefined && !liveCfg?.sessionIndex) sessionIndex = si || "0";
+        if (!delegatedSessionId) delegatedSessionId = html.match(/"DELEGATED_SESSION_ID":"([^"]+)"/)?.[1] || null;
+        if (!userSeed) {
+          userSeed =
+            html.match(/"DATASYNC_ID":"([^"]+)"/)?.[1] ||
+            html.match(/"USER_SESSION_ID":"([^"]+)"/)?.[1] ||
+            "";
+        }
+      };
+
+      let authCandidates = await buildYouTubeAuthCandidates(apiOrigin, userSeed);
+
+      declaredPlaylistTotal = null;
+
+      if (isYouTubeMusic) {
+        // Ensure we have API key + auth seeds from same-origin YT Music HTML if liveCfg missed them
+        if (!apiKey || !userSeed) {
+          const resp = await fetch(`${apiOrigin}/playlist?list=${encodeURIComponent(playlistId)}`, {
+            credentials: "include"
+          }).catch(() => null);
+          if (resp && resp.ok) {
+            const html = await resp.text();
+            parseCfgFromHtml(html);
+            authCandidates = await buildYouTubeAuthCandidates(apiOrigin, userSeed);
+          }
+        }
+
+        if (apiKey) {
+          const browseId = playlistId.startsWith("VL") ? playlistId : `VL${playlistId}`;
+          const firstRes = await fetchInnerTubeBrowse({
+            apiOrigin,
+            apiKey,
+            clientNameId,
+            clientNameStr,
+            clientVersion,
+            visitorData,
+            sessionIndex,
+            delegatedSessionId,
+            hl,
+            gl,
+            authCandidates,
+            bodyPayload: { browseId }
+          });
+
+          if (firstRes && firstRes.ok) {
+            const firstJson = await firstRes.json();
+            declaredPlaylistTotal = extractDeclaredPlaylistCount(firstJson);
+            collectYtmPlaylistOnly(firstJson, playlistId, items, initialConts, false);
+            renderUI(items.length);
+          }
+        }
+      } else {
+        // Desktop & Mobile YouTube: fetch same-origin playlist HTML for initial page + ytcfg fallback
+        const resp = await fetch(`${apiOrigin}/playlist?list=${encodeURIComponent(playlistId)}`, {
+          credentials: "include"
+        });
+        if (!resp.ok) throw new Error(`Could not load playlist (${resp.status})`);
+        const html = await resp.text();
+        parseCfgFromHtml(html);
+        authCandidates = await buildYouTubeAuthCandidates(apiOrigin, userSeed);
+
+        const initialData =
+          extractJsonAfterMarker(html, "var ytInitialData =") ||
+          extractJsonAfterMarker(html, 'window["ytInitialData"] =') ||
+          extractJsonAfterMarker(html, "ytInitialData =");
+
+        if (initialData) {
+          declaredPlaylistTotal = extractDeclaredPlaylistCount(initialData);
+          collectPlaylistItemsAndContinuation(initialData, items, initialConts);
+          renderUI(items.length);
+        } else if (apiKey) {
+          // Fallback directly to InnerTube browse if HTML didn't embed ytInitialData
+          const browseId = playlistId.startsWith("VL") ? playlistId : `VL${playlistId}`;
+          const firstRes = await fetchInnerTubeBrowse({
+            apiOrigin,
+            apiKey,
+            clientNameId,
+            clientNameStr,
+            clientVersion,
+            visitorData,
+            sessionIndex,
+            delegatedSessionId,
+            hl,
+            gl,
+            authCandidates,
+            bodyPayload: { browseId }
+          });
+          if (firstRes && firstRes.ok) {
+            const firstJson = await firstRes.json();
+            collectPlaylistItemsAndContinuation(firstJson, items, initialConts);
+            renderUI(items.length);
+          }
+        }
+      }
+
+      // Follow all continuation pages (supports up to ~15,000 tracks across Public, Unlisted, Private, LL & LM)
       const queue = Array.from(initialConts);
       const seenTokens = new Set();
-      const authHeader = await computeSapisidHash();
       let safetyPages = 0;
 
-      // Supports up to ~15,000 tracks (150 pages x 100 tracks)
       while (queue.length > 0 && apiKey && safetyPages < 150) {
+        // Hard stop once we've reached the playlist's exact declared track count
+        if (declaredPlaylistTotal && items.length >= declaredPlaylistTotal) {
+          break;
+        }
         const token = queue.shift();
         if (!token || seenTokens.has(token)) continue;
         seenTokens.add(token);
         safetyPages++;
 
-        const baseHeaders = {
-          "Content-Type": "application/json",
-          "X-YouTube-Client-Name": clientNameId,
-          "X-YouTube-Client-Version": clientVersion,
-          "X-Origin": window.location.origin,
-          "X-Goog-AuthUser": "0"
-        };
-        if (visitorData) baseHeaders["X-Goog-Visitor-Id"] = visitorData;
-
-        const reqBody = JSON.stringify({
-          context: {
-            client: {
-              clientName: clientNameStr,
-              clientVersion,
-              ...(visitorData ? { visitorData } : {})
-            }
-          },
-          continuation: token
+        let pageRes = await fetchInnerTubeBrowse({
+          apiOrigin,
+          apiKey,
+          clientNameId,
+          clientNameStr,
+          clientVersion,
+          visitorData,
+          sessionIndex,
+          delegatedSessionId,
+          hl,
+          gl,
+          authCandidates,
+          bodyPayload: { continuation: token }
         });
 
-        const reqUrl = `${apiOrigin}/youtubei/v1/browse?key=${encodeURIComponent(apiKey)}`;
-        let pageRes = await fetch(reqUrl, {
-          method: "POST",
-          credentials: "include",
-          headers: authHeader ? { ...baseHeaders, Authorization: authHeader } : baseHeaders,
-          body: reqBody
-        });
+        let pageJson = pageRes && pageRes.ok ? await pageRes.json() : null;
+        const prevCount = items.length;
+        const nextConts = new Set();
 
-        // If YouTube rejects SAPISIDHASH on a public/unlisted playlist, retry without Authorization
-        if ((pageRes.status === 401 || pageRes.status === 403) && authHeader) {
-          pageRes = await fetch(reqUrl, {
-            method: "POST",
-            credentials: "include",
-            headers: baseHeaders,
-            body: reqBody
-          });
+        if (pageJson) {
+          if (isYouTubeMusic) {
+            collectYtmPlaylistOnly(pageJson, playlistId, items, nextConts, true);
+          } else {
+            collectPlaylistItemsAndContinuation(pageJson, items, nextConts);
+          }
         }
 
-        if (!pageRes.ok) break;
-        const pageJson = await pageRes.json();
-        const nextConts = new Set();
-        collectPlaylistItemsAndContinuation(pageJson, items, nextConts);
+        // YT Music sometimes expects ctoken/continuation in query string for classic musicPlaylistShelfContinuation tokens
+        if (isYouTubeMusic && items.length === prevCount && nextConts.size === 0) {
+          const qs = `&ctoken=${encodeURIComponent(token)}&continuation=${encodeURIComponent(token)}&type=next`;
+          pageRes = await fetchInnerTubeBrowse({
+            apiOrigin,
+            apiKey,
+            clientNameId,
+            clientNameStr,
+            clientVersion,
+            visitorData,
+            sessionIndex,
+            delegatedSessionId,
+            hl,
+            gl,
+            authCandidates,
+            bodyPayload: {},
+            extraQuery: qs
+          });
+          if (pageRes && pageRes.ok) {
+            pageJson = await pageRes.json();
+            collectYtmPlaylistOnly(pageJson, playlistId, items, nextConts, true);
+          }
+        }
+
+        // Stop if a continuation produced 0 valid playlist tracks on YouTube Music
+        if (isYouTubeMusic && items.length === prevCount) {
+          break;
+        }
+
+        if (declaredPlaylistTotal && items.length >= declaredPlaylistTotal) {
+          if (items.length > declaredPlaylistTotal) {
+            items.length = declaredPlaylistTotal;
+          }
+          renderUI(items.length);
+          break;
+        }
+
         for (const t of nextConts) {
           if (!seenTokens.has(t)) queue.push(t);
         }
@@ -538,9 +1097,12 @@
         renderUI(items.length);
       }
 
+      // DOM Fallback (covers Radio mixes or currently loaded queue panels)
       if (items.length === 0) {
         const domNodes = document.querySelectorAll(
-          'ytd-playlist-panel-video-renderer a#wc-endpoint, ytm-playlist-panel-video-renderer a[href*="watch?v="], ytm-playlist-video-renderer a[href*="watch?v="]'
+          isYouTubeMusic
+            ? 'ytmusic-playlist-shelf-renderer ytmusic-responsive-list-item-renderer a[href*="watch?v="]'
+            : 'ytd-playlist-panel-video-renderer a#wc-endpoint, ytm-playlist-panel-video-renderer a[href*="watch?v="], ytm-playlist-video-renderer a[href*="watch?v="]'
         );
         const seenDomIds = new Set();
         domNodes.forEach((a) => {
@@ -548,15 +1110,16 @@
           if (v && !seenDomIds.has(v)) {
             seenDomIds.add(v);
             const card = a.closest(
-              "ytd-playlist-panel-video-renderer, ytm-playlist-panel-video-renderer, ytm-playlist-video-renderer"
+              "ytd-playlist-panel-video-renderer, ytm-playlist-panel-video-renderer, ytm-playlist-video-renderer, ytmusic-responsive-list-item-renderer, ytmusic-player-queue-item"
             );
             const rawByline =
               a.querySelector("#byline")?.textContent?.trim() ||
-              card?.querySelector("#byline, .compact-media-item-byline, .ytm-badge-and-byline-item-byline")?.textContent?.trim() ||
+              card?.querySelector("#byline, .secondary-flex-columns, .byline, .compact-media-item-byline, .ytm-badge-and-byline-item-byline")?.textContent?.trim() ||
               "";
             const rawTitle =
               a.querySelector("#video-title")?.textContent?.trim() ||
-              card?.querySelector("h4, .compact-media-item-headline, .media-item-headline")?.textContent?.trim() ||
+              card?.querySelector(".song-title, .title, h4, .compact-media-item-headline, .media-item-headline")?.textContent?.trim() ||
+              a.textContent?.trim() ||
               a.getAttribute("aria-label") ||
               "Track";
             items.push({
@@ -664,10 +1227,10 @@
       sessionStorage.setItem(AUTOPLAY_FLAG_KEY, String(Date.now()));
     } catch (_) {}
 
-    const prevHref = window.location.href;
-    const fallbackUrl = `${window.location.origin}/watch?v=${encodeURIComponent(track.videoId)}&list=${encodeURIComponent(currentPlaylistId)}&index=${track.index}`;
+    // Optimistically reflect target track so YT Music counter updates smoothly without waiting for URL change
+    livePlayerVideoId = track.videoId;
+    renderUI();
 
-    // Try YouTube's native in-page SPA navigation first via postMessage (works in Firefox & Chrome!)
     injectPageBridge();
     window.postMessage(
       {
@@ -679,17 +1242,11 @@
       window.location.origin
     );
 
-    // Safety fallback: if SPA navigation didn't update the URL within 900ms, navigate directly
-    setTimeout(() => {
-      if (window.location.href === prevHref) {
-        window.location.assign(fallbackUrl);
-      } else {
-        isNavigating = false;
-      }
-    }, 900);
+    // page-bridge.js handles Tier 1 yt-navigate -> Tier 2 loadVideoById -> Tier 3 beforeunload-guarded navigation
     setTimeout(() => {
       isNavigating = false;
-    }, 2500);
+      window.postMessage({ type: "RAWSHUFFLE_GET_PLAYER_STATE" }, window.location.origin);
+    }, 1400);
   }
 
   async function playNextRandomTrack() {
@@ -701,7 +1258,6 @@
     }
     if (playlistTracks.length === 0) return;
 
-    // Ensure any manually selected song is recorded before stepping/shuffling
     syncManualTrackToHistory();
 
     if (historyPointer >= 0 && historyPointer < historyStack.length - 1) {
@@ -710,7 +1266,6 @@
       return;
     }
 
-    // Top up LavaRand buffer in background so track switching has 0ms async delay
     topUpLavaPoolIfNeeded();
     const currentIndex = getCurrentTrackIndex();
     const { index, entropySource } = window.RawShuffleRNG.pickNextIndex({
@@ -737,7 +1292,7 @@
       jumpToTrackIndex(prevIdx, false);
       return;
     }
-    const video = document.querySelector("video.html5-main-video");
+    const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
     if (video) {
       video.currentTime = 0;
       video.play().catch(() => {});
@@ -748,10 +1303,41 @@
     const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
     if (!video) return;
     if (video.paused) {
+      window.__rsUserPaused = false;
       video.play().catch(() => {});
     } else {
+      window.__rsUserPaused = true;
       video.pause();
     }
+    syncNativeNowPlaying();
+  }
+
+  function togglePictureInPicture() {
+    const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
+    if (!video) {
+      showToast("Play a track first to open Miniplayer (PiP).");
+      return false;
+    }
+    try {
+      // iOS Safari / WKWebView native Picture-in-Picture API
+      if (typeof video.webkitSetPresentationMode === "function") {
+        const nextMode = video.webkitPresentationMode === "picture-in-picture" ? "inline" : "picture-in-picture";
+        video.webkitSetPresentationMode(nextMode);
+        return true;
+      }
+      if (document.pictureInPictureElement) {
+        document.exitPictureInPicture().catch(() => {});
+        return true;
+      }
+      if (typeof video.requestPictureInPicture === "function") {
+        video.requestPictureInPicture().catch(() => {
+          showToast("Tap Play on the video first, then tap Miniplayer.");
+        });
+        return true;
+      }
+    } catch (_) {}
+    showToast("Miniplayer requires an active playing video.");
+    return false;
   }
 
   function enforceAutoplayIfFlagged() {
@@ -775,7 +1361,7 @@
               showedBlockedHint = true;
               showToast("Browser paused autoplay — press Play once (future skips will autoplay automatically).");
             } else {
-              const playBtn = document.querySelector(".ytp-play-button");
+              const playBtn = document.querySelector(".ytp-play-button, ytmusic-player-bar #play-pause-button");
               if (playBtn && video.paused) playBtn.click();
             }
           });
@@ -790,7 +1376,7 @@
   }
 
   // -------------------------------------------------------------------------
-  // Auto-Disable YouTube's Built-in Shuffle (ON by default, optional toggle)
+  // Auto-Disable YouTube & YouTube Music Built-in Shuffle
   // -------------------------------------------------------------------------
   function killYouTubeNativeShuffle() {
     if (!settings.enabled || !settings.autoDisableYtShuffle || !getPlaylistIdFromUrl()) return;
@@ -801,7 +1387,9 @@
       '#playlist-action-menu button[aria-label*="Shuffle"]',
       'yt-icon-button[aria-label*="Shuffle"] button',
       'ytm-playlist-panel-renderer button[aria-label*="Shuffle" i]',
-      'ytm-playlist-controls button[aria-label*="Shuffle" i]'
+      'ytm-playlist-controls button[aria-label*="Shuffle" i]',
+      'ytmusic-player-bar tp-yt-paper-icon-button.shuffle',
+      'ytmusic-player-bar button[aria-label*="Shuffle" i]'
     ];
 
     for (const sel of selectors) {
@@ -809,10 +1397,16 @@
       btns.forEach((btn) => {
         const pressed = btn.getAttribute("aria-pressed") === "true";
         const activeClass = btn.classList.contains("style-default-active");
-        if (pressed || activeClass) {
+        const label = (btn.getAttribute("aria-label") || "").toLowerCase();
+        const ytmShuffleOn = isYouTubeMusic && (label.includes("turn off") || pressed);
+        if (pressed || activeClass || ytmShuffleOn) {
           btn.click();
           ytShuffleBlockedCount++;
-          showToast("RawShuffle turned off YouTube's built-in shuffle.");
+          showToast(
+            isYouTubeMusic
+              ? "RawShuffle turned off YouTube Music's built-in shuffle."
+              : "RawShuffle turned off YouTube's built-in shuffle."
+          );
         }
       });
     }
@@ -820,7 +1414,6 @@
 
   function triggerEndOfTrackShuffle(video) {
     if (!settings.enabled || isNavigating || !getPlaylistIdFromUrl() || video.loop) return;
-    // Pause immediately so YouTube's native ended handler never fires sequential auto-advance
     try {
       video.pause();
     } catch (_) {}
@@ -843,7 +1436,15 @@
       true
     );
 
-    // 1.1s threshold safely beats background-tab timeupdate throttling (~1s) and YouTube's auto-advance
+    video.addEventListener("play", () => {
+      window.__rsUserPaused = false;
+      syncNativeNowPlaying();
+    });
+
+    video.addEventListener("pause", () => {
+      syncNativeNowPlaying();
+    });
+
     video.addEventListener("timeupdate", () => {
       if (!settings.enabled || isNavigating || !getPlaylistIdFromUrl() || video.loop) return;
       if (video.duration && video.duration > 3 && !video.paused) {
@@ -858,9 +1459,15 @@
     document.addEventListener(
       "click",
       (e) => {
+        // Track deliberate user pause clicks for iOS background-resume accuracy
+        if (e.target.closest?.('.ytp-play-button, ytmusic-player-bar #play-pause-button, button[aria-label*="Pause" i]')) {
+          const v = document.querySelector("video.html5-main-video") || document.querySelector("video");
+          if (v && !v.paused) window.__rsUserPaused = true;
+        }
+
         if (!settings.enabled || !getPlaylistIdFromUrl()) return;
         const nextBtn = e.target.closest?.(
-          '.ytp-next-button, button[aria-label="Next video"], .player-controls-middle button[aria-label*="Next" i]'
+          '.ytp-next-button, ytmusic-player-bar .next-button, ytmusic-player-bar button[aria-label="Next"], button[aria-label="Next video"], .player-controls-middle button[aria-label*="Next" i]'
         );
         if (nextBtn) {
           e.preventDefault();
@@ -870,7 +1477,7 @@
           return;
         }
         const prevBtn = e.target.closest?.(
-          '.ytp-prev-button, button[aria-label="Previous video"], .player-controls-middle button[aria-label*="Previous" i]'
+          '.ytp-prev-button, ytmusic-player-bar .previous-button, ytmusic-player-bar button[aria-label="Previous"], button[aria-label="Previous video"], .player-controls-middle button[aria-label*="Previous" i]'
         );
         if (prevBtn) {
           e.preventDefault();
@@ -882,12 +1489,33 @@
       true
     );
 
-    // Listen for Media Session next/prev actions intercepted by page-bridge.js
-    // (covers Chrome Auto Picture-in-Picture miniplayer, Global Media Controls, and media keys)
     window.addEventListener("message", (event) => {
       if (event.source !== window) return;
       const data = event.data;
-      if (!data || data.type !== "RAWSHUFFLE_MEDIA_SESSION_ACTION") return;
+      if (!data || typeof data.type !== "string") return;
+
+      if (data.type === "RAWSHUFFLE_PLAYER_STATE") {
+        const nextVid = data.videoId || null;
+        if (nextVid && nextVid !== livePlayerVideoId) {
+          livePlayerVideoId = nextVid;
+          if (!isNavigating) {
+            syncManualTrackToHistory();
+          }
+          renderUI();
+        }
+        return;
+      }
+
+      if (data.type === "RAWSHUFFLE_SPA_NAV_DONE") {
+        isNavigating = false;
+        if (data.videoId) livePlayerVideoId = data.videoId;
+        attachVideoListeners();
+        enforceAutoplayIfFlagged();
+        renderUI();
+        return;
+      }
+
+      if (data.type !== "RAWSHUFFLE_MEDIA_SESSION_ACTION") return;
       if (!settings.enabled || !getPlaylistIdFromUrl()) return;
       if (data.action === "nexttrack") {
         playNextRandomTrack();
@@ -938,7 +1566,7 @@
   async function openPlaylistSearch() {
     const pid = getPlaylistIdFromUrl();
     if (!pid) {
-      showToast("Open a YouTube playlist to search songs.");
+      showToast(isYouTubeMusic ? "Open a YouTube Music playlist to search songs." : "Open a YouTube playlist to search songs.");
       return;
     }
     if (playlistTracks.length === 0 || currentPlaylistId !== pid) {
@@ -949,7 +1577,7 @@
       return;
     }
     window.RawShuffleSearch.open({
-      platform: "YouTube Playlist",
+      platform: isYouTubeMusic ? "YouTube Music Playlist" : "YouTube Playlist",
       tracks: playlistTracks,
       currentIndex: getCurrentTrackIndex(),
       onSelect: (targetIdx) => {
@@ -962,7 +1590,169 @@
     });
   }
 
+  // -------------------------------------------------------------------------
+  // Movable & Collapsible Floating Bar Helpers (YT Music, Mobile YT, LiveContainer, Optional Desktop YT)
+  // -------------------------------------------------------------------------
+  function isCompactMobileViewport() {
+    return isMobileYouTube || window.innerWidth <= 640;
+  }
+
+  function shouldFloatBar(panelHeader) {
+    if (isYouTubeMusic) return true;
+    if (isCompactMobileViewport()) return true;
+    if (settings.ytBarFloating) return true;
+    return !panelHeader;
+  }
+
+  function loadSavedBarPosition() {
+    try {
+      const raw = localStorage.getItem(BAR_POS_KEY);
+      if (!raw) return null;
+      const p = JSON.parse(raw);
+      if (typeof p?.left === "number" && typeof p?.top === "number") return p;
+    } catch (_) {}
+    return null;
+  }
+
+  function saveBarPosition(left, top) {
+    try {
+      localStorage.setItem(BAR_POS_KEY, JSON.stringify({ left, top }));
+    } catch (_) {}
+  }
+
+  function clearSavedBarPosition() {
+    try {
+      localStorage.removeItem(BAR_POS_KEY);
+    } catch (_) {}
+  }
+
+  function clampBarPosition(bar, left, top) {
+    const pad = 8;
+    const w = bar.offsetWidth || 220;
+    const h = bar.offsetHeight || 40;
+    const maxLeft = Math.max(pad, window.innerWidth - w - pad);
+    const maxTop = Math.max(pad, window.innerHeight - h - pad);
+    return {
+      left: Math.min(Math.max(pad, left), maxLeft),
+      top: Math.min(Math.max(pad, top), maxTop)
+    };
+  }
+
+  function applySavedBarPosition(bar, isFloating) {
+    if (!isFloating) {
+      bar.style.left = "";
+      bar.style.top = "";
+      bar.style.right = "";
+      bar.style.bottom = "";
+      return;
+    }
+    const saved = loadSavedBarPosition();
+    if (!saved) {
+      bar.style.left = "";
+      bar.style.top = "";
+      bar.style.right = "";
+      bar.style.bottom = "";
+      return;
+    }
+    const clamped = clampBarPosition(bar, saved.left, saved.top);
+    bar.style.left = `${Math.round(clamped.left)}px`;
+    bar.style.top = `${Math.round(clamped.top)}px`;
+    bar.style.right = "auto";
+    bar.style.bottom = "auto";
+  }
+
+  function resetBarPosition(showNotice = true) {
+    clearSavedBarPosition();
+    isBarCollapsed = false;
+    try {
+      localStorage.setItem(BAR_COLLAPSED_KEY, "0");
+    } catch (_) {}
+    const bar = document.getElementById("rawshuffle-bar");
+    if (bar) {
+      applySavedBarPosition(bar, bar.classList.contains("rawshuffle-floating"));
+    }
+    renderUI();
+    if (showNotice) showToast("✓ RawShuffle bar position reset");
+  }
+
+  function toggleBarCollapsed() {
+    isBarCollapsed = !isBarCollapsed;
+    try {
+      localStorage.setItem(BAR_COLLAPSED_KEY, isBarCollapsed ? "1" : "0");
+    } catch (_) {}
+    renderUI();
+  }
+
+  function attachBarDrag(handle, bar) {
+    let lastTapTs = 0;
+
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const now = Date.now();
+      if (now - lastTapTs < 320) {
+        lastTapTs = 0;
+        resetBarPosition(true);
+        return;
+      }
+      lastTapTs = now;
+
+      const rect = bar.getBoundingClientRect();
+      const offsetX = e.clientX - rect.left;
+      const offsetY = e.clientY - rect.top;
+      isDraggingBar = true;
+      bar.classList.add("is-dragging");
+
+      if (handle.setPointerCapture) {
+        try {
+          handle.setPointerCapture(e.pointerId);
+        } catch (_) {}
+      }
+
+      const onMove = (ev) => {
+        if (!isDraggingBar) return;
+        const clamped = clampBarPosition(bar, ev.clientX - offsetX, ev.clientY - offsetY);
+        bar.style.left = `${Math.round(clamped.left)}px`;
+        bar.style.top = `${Math.round(clamped.top)}px`;
+        bar.style.right = "auto";
+        bar.style.bottom = "auto";
+      };
+
+      const onUp = () => {
+        if (!isDraggingBar) return;
+        isDraggingBar = false;
+        bar.classList.remove("is-dragging");
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+        const finalRect = bar.getBoundingClientRect();
+        const clamped = clampBarPosition(bar, finalRect.left, finalRect.top);
+        saveBarPosition(Math.round(clamped.left), Math.round(clamped.top));
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    });
+
+    handle.addEventListener("dblclick", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      resetBarPosition(true);
+    });
+  }
+
+  window.addEventListener("resize", () => {
+    const bar = document.getElementById("rawshuffle-bar");
+    if (bar && bar.classList.contains("rawshuffle-floating") && loadSavedBarPosition()) {
+      applySavedBarPosition(bar, true);
+    }
+  });
+
   function renderUI(indexingProgress = null) {
+    if (isDraggingBar) return;
     syncMediaSessionState();
     const pid = getPlaylistIdFromUrl();
     let bar = document.getElementById("rawshuffle-bar");
@@ -975,20 +1765,22 @@
 
     api.runtime.sendMessage({ type: "SET_TAB_BADGE", active: Boolean(settings.enabled) }).catch(() => {});
 
-    const panelHeader =
-      document.querySelector("ytd-playlist-panel-renderer #header-contents") ||
-      document.querySelector("ytd-playlist-header-renderer .metadata-action-bar");
+    const panelHeader = isYouTubeMusic
+      ? null
+      : document.querySelector("ytd-playlist-panel-renderer #header-contents") ||
+        document.querySelector("ytd-playlist-header-renderer .metadata-action-bar");
+
+    const floating = shouldFloatBar(panelHeader);
+    const compact = isCompactMobileViewport();
 
     if (!bar) {
       bar = document.createElement("div");
       bar.id = "rawshuffle-bar";
     }
 
-    if (panelHeader && bar.parentElement !== panelHeader) {
-      bar.classList.remove("rawshuffle-floating");
+    if (!floating && panelHeader && bar.parentElement !== panelHeader) {
       panelHeader.appendChild(bar);
-    } else if (!panelHeader && bar.parentElement !== document.body) {
-      bar.classList.add("rawshuffle-floating");
+    } else if (floating && bar.parentElement !== document.body) {
       document.body.appendChild(bar);
     }
 
@@ -996,28 +1788,84 @@
     const curIdx = getCurrentTrackIndex();
     const posText =
       curIdx >= 0 && total > 0
-        ? `#${formatNumber(curIdx + 1)} / ${formatNumber(total)}`
+        ? compact
+          ? `#${formatNumber(curIdx + 1)}/${formatNumber(total)}`
+          : `#${formatNumber(curIdx + 1)} / ${formatNumber(total)}`
         : total > 0
-        ? `${formatNumber(total)} tracks`
-        : "Loading playlist…";
+        ? `${formatNumber(total)} songs`
+        : "Loading…";
 
-    const mobileCls = isMobileYouTube || window.innerWidth <= 640 ? "rawshuffle-mobile " : "";
-    bar.className = `${bar.classList.contains("rawshuffle-floating") ? "rawshuffle-floating " : ""}${mobileCls}${settings.enabled ? "is-active" : "is-inactive"}`;
+    const classes = [];
+    if (floating) classes.push("rawshuffle-floating");
+    if (floating && isYouTubeMusic) classes.push("rawshuffle-ytmusic-floating");
+    if (floating && !isYouTubeMusic && !compact) classes.push("rawshuffle-yt-floating");
+    if (compact) classes.push("rawshuffle-mobile");
+    if (floating && isBarCollapsed) classes.push("rawshuffle-collapsed");
+    classes.push(settings.enabled ? "is-active" : "is-inactive");
+    bar.className = classes.join(" ");
+
+    bar.textContent = "";
+
+    // Collapsed compact pill mode (floating only)
+    if (floating && isBarCollapsed) {
+      const dragHandle = document.createElement("span");
+      dragHandle.className = "rs-drag-handle";
+      dragHandle.title = "Drag to move · Double-tap to reset";
+      dragHandle.textContent = "⋮⋮";
+      bar.appendChild(dragHandle);
+
+      const expandBtn = document.createElement("button");
+      expandBtn.className = "rs-btn rs-expand";
+      expandBtn.title = "Expand RawShuffle bar";
+      const ic = document.createElement("span");
+      ic.className = settings.enabled ? "rs-check" : "rs-dot";
+      ic.textContent = settings.enabled ? "✓" : "";
+      const lbl = document.createElement("span");
+      lbl.className = "rs-label rs-pos-compact";
+      lbl.textContent = curIdx >= 0 && total > 0 ? `#${formatNumber(curIdx + 1)}/${formatNumber(total)}` : "RS";
+      expandBtn.appendChild(ic);
+      expandBtn.appendChild(lbl);
+      bar.appendChild(expandBtn);
+
+      attachBarDrag(dragHandle, bar);
+      expandBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleBarCollapsed();
+      });
+      applySavedBarPosition(bar, true);
+      return;
+    }
+
+    if (floating) {
+      const dragHandle = document.createElement("span");
+      dragHandle.className = "rs-drag-handle";
+      dragHandle.title = "Drag to move RawShuffle bar (double-click to reset position)";
+      dragHandle.textContent = "⋮⋮";
+      bar.appendChild(dragHandle);
+      attachBarDrag(dragHandle, bar);
+    }
 
     let statusLabel = "";
     if (isIndexing) {
-      statusLabel = indexingProgress
-        ? `Loading playlist (${formatNumber(indexingProgress)} songs found)…`
+      const targetSuffix = declaredPlaylistTotal ? ` / ${formatNumber(declaredPlaylistTotal)}` : "";
+      statusLabel = compact
+        ? indexingProgress
+          ? `${formatNumber(indexingProgress)}${targetSuffix}…`
+          : "Loading…"
+        : indexingProgress
+        ? `Loading (${formatNumber(indexingProgress)}${targetSuffix} songs)…`
         : "Loading full playlist…";
     } else if (indexError) {
-      statusLabel = `Could not load playlist: ${indexError}`;
+      statusLabel = compact ? `Error: ${indexError}` : `Could not load playlist: ${indexError}`;
     } else if (settings.enabled) {
-      statusLabel = isMobileYouTube || window.innerWidth <= 480 ? `RawShuffle · ${posText}` : `RawShuffle is Active · ${posText}`;
+      statusLabel = compact ? posText : `RawShuffle · ${posText}`;
     } else {
-      statusLabel = `RawShuffle is Off · ${total > 0 ? `${formatNumber(total)} songs ready` : "Click to turn on"}`;
+      statusLabel = compact
+        ? total > 0
+          ? `Off · ${formatNumber(total)}`
+          : "Off"
+        : `RawShuffle Off · ${total > 0 ? `${formatNumber(total)} songs` : "Click to turn on"}`;
     }
-
-    bar.textContent = "";
 
     const toggleBtn = document.createElement("button");
     toggleBtn.className = "rs-btn rs-toggle";
@@ -1033,14 +1881,14 @@
     }
 
     const labelSpan = document.createElement("span");
-    labelSpan.className = "rs-label";
+    labelSpan.className = compact ? "rs-label rs-pos-compact" : "rs-label";
     labelSpan.textContent = statusLabel;
 
     toggleBtn.appendChild(iconSpan);
     toggleBtn.appendChild(labelSpan);
     bar.appendChild(toggleBtn);
 
-    if (settings.enabled || total > 0) {
+    if (settings.enabled || total > 0 || floating) {
       const controlsDiv = document.createElement("div");
       controlsDiv.className = "rs-controls";
 
@@ -1063,15 +1911,26 @@
         nextBtn.title = "Next Random Song";
         nextBtn.textContent = "⏭";
 
-        const refreshBtn = document.createElement("button");
-        refreshBtn.className = "rs-icon-btn rs-refresh";
-        refreshBtn.title = "Reload Full Playlist List";
-        refreshBtn.textContent = "↻";
-
         controlsDiv.appendChild(prevBtn);
         controlsDiv.appendChild(nextBtn);
-        controlsDiv.appendChild(refreshBtn);
+
+        if (!compact) {
+          const refreshBtn = document.createElement("button");
+          refreshBtn.className = "rs-icon-btn rs-refresh";
+          refreshBtn.title = "Reload Full Playlist List";
+          refreshBtn.textContent = "↻";
+          controlsDiv.appendChild(refreshBtn);
+        }
       }
+
+      if (floating) {
+        const hideBtn = document.createElement("button");
+        hideBtn.className = "rs-icon-btn rs-collapse";
+        hideBtn.title = "Minimize RawShuffle bar";
+        hideBtn.textContent = "—";
+        controlsDiv.appendChild(hideBtn);
+      }
+
       bar.appendChild(controlsDiv);
     }
 
@@ -1095,6 +1954,12 @@
       e.stopPropagation();
       indexFullPlaylist(pid, true);
     });
+    bar.querySelector(".rs-collapse")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleBarCollapsed();
+    });
+
+    applySavedBarPosition(bar, floating);
   }
 
   api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
@@ -1122,7 +1987,7 @@
           if (settings.enabled && getPlaylistIdFromUrl()) {
             playNextRandomTrack();
           } else {
-            document.querySelector(".ytp-next-button")?.click();
+            document.querySelector(".ytp-next-button, ytmusic-player-bar .next-button")?.click();
           }
           break;
         case "toggle-shuffle":
@@ -1130,6 +1995,9 @@
           break;
         case "open-search":
           openPlaylistSearch();
+          break;
+        case "reset-bar-position":
+          resetBarPosition(true);
           break;
       }
       sendResponse({ ok: true });
@@ -1192,12 +2060,13 @@
 
     window.addEventListener("yt-navigate-finish", () => handlePageChange());
 
-    // Fast 500ms URL watcher catches manual track clicks immediately (including YouTube Music)
+    window.postMessage({ type: "RAWSHUFFLE_GET_PLAYER_STATE" }, window.location.origin);
+
     let lastObservedUrl = window.location.href;
-    let lastObservedVid = getVideoIdFromUrl();
+    let lastObservedVid = getActiveVideoId();
     setInterval(() => {
       const curUrl = window.location.href;
-      const curVid = getVideoIdFromUrl(curUrl);
+      const curVid = getActiveVideoId();
       if (curUrl !== lastObservedUrl || curVid !== lastObservedVid) {
         const pid = getPlaylistIdFromUrl(curUrl);
         lastObservedUrl = curUrl;
@@ -1227,7 +2096,6 @@
       }
     }, 1500);
 
-    // 300ms end-of-track watchdog so YouTube's sequential auto-advance never wins
     setInterval(() => {
       if (!settings.enabled || isNavigating || !getPlaylistIdFromUrl()) return;
       const video = document.querySelector("video.html5-main-video") || document.querySelector("video");

@@ -32,6 +32,8 @@ const els = {
   spotifyBarControls: document.getElementById("spotify-bar-controls"),
   optSpotifyBar: document.getElementById("opt-spotify-bar"),
   btnResetSpBar: document.getElementById("btn-reset-sp-bar"),
+  optYtFloating: document.getElementById("opt-yt-floating"),
+  btnResetYtBar: document.getElementById("btn-reset-yt-bar"),
   optAutoDisableYt: document.getElementById("opt-auto-disable-yt"),
   optReduce: document.getElementById("opt-reduce-repeats"),
   optLava: document.getElementById("opt-lavarand"),
@@ -244,6 +246,7 @@ async function refreshUI() {
   currentCompanionConnected = Boolean(companionConnected);
   const spActive = Boolean(settings.spotifyEnabled && spotifyPermissionGranted);
   els.optSpotify.checked = spActive;
+  els.optYtFloating.checked = Boolean(settings.ytBarFloating);
   els.optAutoDisableYt.checked = settings.autoDisableYtShuffle !== false;
   els.optReduce.checked = Boolean(settings.reduceRepeats);
   els.optLava.checked = Boolean(settings.lavaRandEnabled);
@@ -404,6 +407,19 @@ els.optSpotify.addEventListener("change", async () => {
     type: "UPDATE_SETTINGS",
     patch: { spotifyEnabled: els.optSpotify.checked }
   });
+  await refreshUI();
+});
+
+els.optYtFloating.addEventListener("change", async () => {
+  await api.runtime.sendMessage({
+    type: "UPDATE_SETTINGS",
+    patch: { ytBarFloating: els.optYtFloating.checked }
+  });
+  await refreshUI();
+});
+
+els.btnResetYtBar.addEventListener("click", async () => {
+  await api.runtime.sendMessage({ type: "POPUP_COMMAND", command: "reset-bar-position", platform: "youtube" });
   await refreshUI();
 });
 
