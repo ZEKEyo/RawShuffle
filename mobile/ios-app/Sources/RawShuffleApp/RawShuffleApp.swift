@@ -3,7 +3,7 @@ import SwiftUI
 @main
 struct RawShuffleApp: App {
     init() {
-        BackgroundAudioManager.shared.configureSession()
+        BackgroundAudioManager.shared.configureSessionIfNeeded()
     }
 
     var body: some Scene {

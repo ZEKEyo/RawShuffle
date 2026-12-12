@@ -32,6 +32,11 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
     let webView: WKWebView
     private var bgObservers: [NSObjectProtocol] = []
 
+    // WebKit's _WKNavigationActionPolicyAllowWithoutTryingAppLink (allow + 2)
+    // Prevents iOS Universal Links from escaping WKWebView into the official YouTube app or Safari.
+    private static let allowWithoutAppLinkPolicy: WKNavigationActionPolicy =
+        WKNavigationActionPolicy(rawValue: WKNavigationActionPolicy.allow.rawValue + 2) ?? .allow
+
     override init() {
         self.autoPiPOnLeave = UserDefaults.standard.object(forKey: "RS_AutoPiPOnLeave") as? Bool ?? true
 
@@ -43,9 +48,10 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
 
         let userContent = WKUserContentController()
 
-        // Block YouTube / YT Music visibility-based auto-pause when app backgrounds
+        // Keep YouTube & YouTube Music from pausing on background/visibility events
         let bgPlaybackShim = """
         (() => {
+          window.__rawshuffleInLiveContainer = true;
           try {
             Object.defineProperty(document, 'hidden', { get: () => false, configurable: true });
             Object.defineProperty(document, 'webkitHidden', { get: () => false, configurable: true });
@@ -54,7 +60,6 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
             document.addEventListener('visibilitychange', stopEvt, true);
             window.addEventListener('visibilitychange', stopEvt, true);
             window.addEventListener('pagehide', stopEvt, true);
-            window.addEventListener('blur', stopEvt, true);
           } catch (_) {}
         })();
         """
@@ -85,48 +90,26 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
         self.webView = wv
         super.init()
 
-        userContent.add(self, name: "rawshuffleNowPlaying")
         self.webView.navigationDelegate = self
         self.webView.uiDelegate = self
 
-        wireAudioAndLifecycle()
+        wireLifecycle()
         load(site: .youtube)
     }
 
     deinit {
-        webView.configuration.userContentController.removeScriptMessageHandler(forName: "rawshuffleNowPlaying")
         for obs in bgObservers {
             NotificationCenter.default.removeObserver(obs)
         }
     }
 
-    private func wireAudioAndLifecycle() {
-        let audio = BackgroundAudioManager.shared
-        audio.onNextTrack = { [weak self] in
-            self?.evalJS("window.__rawshuffleMobileControl?.next();")
-        }
-        audio.onPreviousTrack = { [weak self] in
-            self?.evalJS("window.__rawshuffleMobileControl?.prev();")
-        }
-        audio.onPlay = { [weak self] in
-            self?.evalJS("window.__rawshuffleMobileControl?.play();")
-        }
-        audio.onPause = { [weak self] in
-            self?.evalJS("window.__rawshuffleMobileControl?.pause();")
-        }
-        audio.onTogglePlayPause = { [weak self] in
-            self?.evalJS("window.__rawshuffleMobileControl?.togglePlayPause();")
-        }
-        audio.registerRemoteCommands()
-
-        // When leaving the app: optionally enter iOS Picture-in-Picture miniplayer AND fight WebKit's background pause
+    private func wireLifecycle() {
         let willResign = NotificationCenter.default.addObserver(
             forName: UIApplication.willResignActiveNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
             guard let self = self else { return }
-            BackgroundAudioManager.shared.configureSession()
             if self.autoPiPOnLeave {
                 self.evalJS("window.__rawshuffleMobileControl?.enterPiPIfPlaying();")
             }
@@ -137,25 +120,13 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            guard let self = self else { return }
-            BackgroundAudioManager.shared.configureSession()
-            // Counter WebKit's automatic HTML5 <video> pause right after entering background
-            for delay in [0.15, 0.45, 0.95] {
-                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                    self?.evalJS("window.__rawshuffleMobileControl?.resumeIfSystemPaused();")
-                }
+            // Single gentle resume check if iOS paused the HTML5 video on background transition
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.evalJS("window.__rawshuffleMobileControl?.resumeIfSystemPaused();")
             }
         }
 
-        let didActive = NotificationCenter.default.addObserver(
-            forName: UIApplication.didBecomeActiveNotification,
-            object: nil,
-            queue: .main
-        ) { _ in
-            BackgroundAudioManager.shared.configureSession()
-        }
-
-        bgObservers = [willResign, didBg, didActive]
+        bgObservers = [willResign, didBg]
     }
 
     private func evalJS(_ code: String) {
@@ -167,7 +138,6 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
     func load(site: RawShuffleSite) {
         currentSite = site
         if site == .ytMusic {
-            // Desktop Safari UA lets music.youtube.com load the full web player instead of an "Open App" wall
             webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
         } else {
             webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
@@ -181,28 +151,66 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
     func openSearch() { evalJS("window.__rawshuffleMobileControl?.openSearch();") }
     func openSettings() { evalJS("window.__rawshuffleMobileControl?.openSettings();") }
     func toggleMiniplayerPiP() { evalJS("window.__rawshuffleMobileControl?.togglePiP();") }
-}
 
-extension RawShuffleWebModel: WKScriptMessageHandler {
-    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == "rawshuffleNowPlaying",
-              let body = message.body as? [String: Any] else { return }
-        let title = body["title"] as? String ?? "RawShuffle"
-        let artist = body["artist"] as? String ?? "YouTube"
-        let duration = body["duration"] as? Double ?? 0
-        let elapsed = body["currentTime"] as? Double ?? 0
-        let playing = body["playing"] as? Bool ?? false
-        BackgroundAudioManager.shared.updateNowPlaying(
-            title: title,
-            artist: artist,
-            duration: duration,
-            elapsed: elapsed,
-            isPlaying: playing
-        )
+    /// Converts youtube://, vnd.youtube://, or youtubemusic:// redirect URLs back into in-app HTTPS URLs.
+    private func convertExternalAppSchemeToWebURL(_ url: URL) -> URL? {
+        guard let scheme = url.scheme?.lowercased() else { return nil }
+        let isMusicScheme = scheme.contains("music")
+        let host = isMusicScheme ? "music.youtube.com" : "m.youtube.com"
+
+        if scheme == "youtube" || scheme == "vnd.youtube" || scheme == "youtubemusic" || scheme == "vnd.youtube.music" {
+            let raw = url.absoluteString
+            if let range = raw.range(of: "://") {
+                var rest = String(raw[range.upperBound...])
+                if rest.hasPrefix("www.youtube.com/") || rest.hasPrefix("m.youtube.com/") || rest.hasPrefix("music.youtube.com/") {
+                    return URL(string: "https://" + rest)
+                }
+                if !rest.hasPrefix("/") { rest = "/" + rest }
+                return URL(string: "https://\(host)\(rest)")
+            }
+            return URL(string: "https://\(host)/")
+        }
+        return nil
     }
 }
 
 extension RawShuffleWebModel: WKNavigationDelegate, WKUIDelegate {
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        guard let url = navigationAction.request.url else {
+            decisionHandler(Self.allowWithoutAppLinkPolicy)
+            return
+        }
+
+        let scheme = url.scheme?.lowercased() ?? ""
+
+        // Allow internal/standard web schemes WITHOUT letting iOS hand off to official YouTube app or Safari
+        if scheme == "https" || scheme == "http" {
+            // Keep target="_blank" links (such as Google OAuth sign-in redirects) inside this WKWebView
+            if navigationAction.targetFrame == nil {
+                webView.load(navigationAction.request)
+                decisionHandler(.cancel)
+                return
+            }
+            decisionHandler(Self.allowWithoutAppLinkPolicy)
+            return
+        }
+
+        if scheme == "about" || scheme == "blob" || scheme == "data" || scheme == "javascript" {
+            decisionHandler(.allow)
+            return
+        }
+
+        // Intercept youtube://, vnd.youtube://, youtubemusic://, itms-apps://, intent:// so we NEVER leave LiveContainer
+        if let webFallback = convertExternalAppSchemeToWebURL(url) {
+            webView.load(URLRequest(url: webFallback))
+        }
+        decisionHandler(.cancel)
+    }
+
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         DispatchQueue.main.async {
             self.isLoading = true
@@ -231,8 +239,13 @@ extension RawShuffleWebModel: WKNavigationDelegate, WKUIDelegate {
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
-            webView.load(URLRequest(url: url))
+        if let url = navigationAction.request.url {
+            let scheme = url.scheme?.lowercased() ?? ""
+            if scheme == "https" || scheme == "http" {
+                webView.load(navigationAction.request)
+            } else if let webFallback = convertExternalAppSchemeToWebURL(url) {
+                webView.load(URLRequest(url: webFallback))
+            }
         }
         return nil
     }

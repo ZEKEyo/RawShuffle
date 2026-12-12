@@ -33,6 +33,8 @@
   let isBarCollapsed = false;
   let livePlayerVideoId = null;
   let declaredPlaylistTotal = null;
+  let lastNavCompletedAt = 0;
+  let lastPopupDismissAt = 0;
 
   try {
     isBarCollapsed = localStorage.getItem(BAR_COLLAPSED_KEY) === "1";
@@ -532,7 +534,7 @@
         const checkText = (txt) => {
           if (!txt) return;
           // Match exact integer counts like "2,472 songs", "350 tracks", "128 videos" (skip "1.2K")
-          const m = txt.match(/(\d{1,3}(?:,\d{3})*|\d+)\s+(?:songs?|tracks?|videos?|items?)/i);
+          const m = txt.match(/\b(\d{1,3}(?:,\d{3})*|\d+)\s+(?:songs?|tracks?|videos?|items?)\b/i);
           if (m) {
             const n = parseInt(m[1].replace(/,/g, ""), 10);
             if (Number.isFinite(n) && n > 0) found = n;
@@ -1227,6 +1229,11 @@
       sessionStorage.setItem(AUTOPLAY_FLAG_KEY, String(Date.now()));
     } catch (_) {}
 
+    // Unlock & unmute immediately inside the user gesture before switching tracks
+    window.__rsUserPaused = false;
+    lastNavCompletedAt = Date.now();
+    ensureUnmuted();
+
     // Optimistically reflect target track so YT Music counter updates smoothly without waiting for URL change
     livePlayerVideoId = track.videoId;
     renderUI();
@@ -1319,25 +1326,196 @@
       return false;
     }
     try {
+      // Unlock & unmute inside the direct tap gesture before entering PiP
+      window.__rsUserPaused = false;
+      ensureUnmuted();
+
       // iOS Safari / WKWebView native Picture-in-Picture API
       if (typeof video.webkitSetPresentationMode === "function") {
-        const nextMode = video.webkitPresentationMode === "picture-in-picture" ? "inline" : "picture-in-picture";
-        video.webkitSetPresentationMode(nextMode);
-        return true;
+        const supportsPiP =
+          typeof video.webkitSupportsPresentationMode !== "function" ||
+          video.webkitSupportsPresentationMode("picture-in-picture");
+        if (supportsPiP) {
+          const isInPiP = video.webkitPresentationMode === "picture-in-picture";
+          if (!isInPiP && video.paused) {
+            video.play().catch(() => {});
+          }
+          video.webkitSetPresentationMode(isInPiP ? "inline" : "picture-in-picture");
+          return true;
+        }
       }
       if (document.pictureInPictureElement) {
         document.exitPictureInPicture().catch(() => {});
         return true;
       }
       if (typeof video.requestPictureInPicture === "function") {
+        if (video.paused) video.play().catch(() => {});
         video.requestPictureInPicture().catch(() => {
           showToast("Tap Play on the video first, then tap Miniplayer.");
         });
         return true;
       }
     } catch (_) {}
-    showToast("Miniplayer requires an active playing video.");
+    showToast("Tap Play on the video first, then tap Miniplayer.");
     return false;
+  }
+
+  function ensureUnmuted() {
+    try {
+      const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      if (video) {
+        if (video.muted) video.muted = false;
+        if (video.volume === 0) video.volume = 1.0;
+      }
+    } catch (_) {}
+
+    // Click YouTube's "Tap to unmute" overlay if visible on screen
+    try {
+      const unmuteSelectors = [
+        "button.ytp-unmute",
+        ".ytp-unmute",
+        'button[aria-label="Unmute"]',
+        'button[aria-label="Tap to unmute"]',
+        'button[aria-label*="Unmute" i]',
+        ".ytm-mute-button"
+      ];
+      for (const sel of unmuteSelectors) {
+        const el = document.querySelector(sel);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          el.click();
+          break;
+        }
+      }
+    } catch (_) {}
+
+    try {
+      window.postMessage({ type: "RAWSHUFFLE_FORCE_UNMUTE" }, window.location.origin);
+    } catch (_) {}
+  }
+
+  /**
+   * Auto-dismisses content warnings and autoplay-blocking prompts across Desktop YT, Mobile YT,
+   * YouTube Music, Safari Userscript, and LiveContainer:
+   * - "The following content may contain suicide or self-harm topics" / viewer discretion / inappropriate content
+   * - "Video paused. Continue watching?" / "Are you still listening?"
+   * - Mobile web "Open in YouTube app" nags
+   */
+  function autoDismissBlockingPopups() {
+    if (!settings.enabled || !getPlaylistIdFromUrl()) return;
+    if (Date.now() - lastPopupDismissAt < 800) return;
+
+    const isVisible = (el) => {
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    };
+
+    const clickAndResume = (btn, reason) => {
+      lastPopupDismissAt = Date.now();
+      try {
+        btn.click();
+      } catch (_) {}
+      setTimeout(() => {
+        ensureUnmuted();
+        const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
+        if (video && video.paused && !window.__rsUserPaused) {
+          video.play().catch(() => {});
+        }
+      }, 220);
+      console.debug(`[RawShuffle] Auto-confirmed blocking prompt: ${reason}`);
+    };
+
+    // 1. Content-warning / self-harm / viewer-discretion interstitials inside player error containers
+    const errorContainers = document.querySelectorAll(
+      "yt-player-error-message-renderer, ytd-player-error-message-renderer, ytmusic-player-error-message-renderer, ytm-player-error-message-renderer, .ytp-error, .player-error-message-container"
+    );
+    for (const container of errorContainers) {
+      if (!isVisible(container)) continue;
+      const directProceed = container.querySelector(
+        '#proceed-button button, #proceed-button, button[aria-label*="understand and wish to proceed" i], button[aria-label*="proceed" i]'
+      );
+      if (directProceed && isVisible(directProceed)) {
+        clickAndResume(directProceed, "content-warning-proceed");
+        return;
+      }
+      const btns = container.querySelectorAll("button, yt-button-renderer a, tp-yt-paper-button, a[role='button']");
+      for (const b of btns) {
+        if (!isVisible(b)) continue;
+        const txt = (b.textContent || b.getAttribute("aria-label") || "").trim().toLowerCase();
+        if (
+          txt.includes("i understand and wish to proceed") ||
+          txt.includes("understand and wish to proceed") ||
+          txt.includes("wish to proceed") ||
+          txt === "proceed" ||
+          txt === "continue" ||
+          txt === "allow"
+        ) {
+          clickAndResume(b, `interstitial:${txt}`);
+          return;
+        }
+      }
+    }
+
+    // 2. "Continue watching?" / "Are you still listening?" / content-warning dialogs
+    const dialogs = document.querySelectorAll(
+      'yt-confirm-dialog-renderer, ytmusic-you-there-renderer, tp-yt-paper-dialog, [role="dialog"]'
+    );
+    for (const dlg of dialogs) {
+      if (!isVisible(dlg)) continue;
+      if (dlg.id === "rawshuffle-search-modal" || dlg.id === "rawshuffle-settings-modal") continue;
+      const bodyText = (dlg.textContent || "").toLowerCase();
+      const isBlockingPrompt =
+        dlg.tagName.toLowerCase() === "ytmusic-you-there-renderer" ||
+        bodyText.includes("continue watching") ||
+        bodyText.includes("still listening") ||
+        bodyText.includes("video paused") ||
+        bodyText.includes("self-harm") ||
+        bodyText.includes("suicide") ||
+        bodyText.includes("viewer discretion") ||
+        bodyText.includes("may be inappropriate") ||
+        bodyText.includes("graphic") ||
+        bodyText.includes("sensitive content") ||
+        bodyText.includes("offensive to some");
+
+      if (isBlockingPrompt) {
+        const confirmBtn =
+          dlg.querySelector("#confirm-button button, #confirm-button, .yes-button button, .yes-button") ||
+          Array.from(dlg.querySelectorAll("button, tp-yt-paper-button, yt-button-renderer")).find((b) => {
+            if (!isVisible(b)) return false;
+            const t = (b.textContent || b.getAttribute("aria-label") || "").trim().toLowerCase();
+            return (
+              t === "yes" ||
+              t === "continue" ||
+              t === "allow" ||
+              t === "proceed" ||
+              t.includes("understand and wish to proceed") ||
+              t.includes("continue watching")
+            );
+          });
+        if (confirmBtn && isVisible(confirmBtn)) {
+          clickAndResume(confirmBtn, "dialog-autoplay-confirm");
+          return;
+        }
+      }
+
+      // 3. Mobile "Open in YouTube app" / "Get the app" nags
+      if (
+        (isMobileYouTube || isYouTubeMusic) &&
+        (bodyText.includes("youtube app") || bodyText.includes("get the app") || bodyText.includes("open app"))
+      ) {
+        const dismissBtn = Array.from(dlg.querySelectorAll("button, a[role='button']")).find((b) => {
+          if (!isVisible(b)) return false;
+          const t = (b.textContent || b.getAttribute("aria-label") || "").trim().toLowerCase();
+          return t === "no thanks" || t === "not now" || t === "stay on web" || t === "dismiss" || t === "close";
+        });
+        if (dismissBtn) {
+          clickAndResume(dismissBtn, "dismiss-open-app-nag");
+          return;
+        }
+      }
+    }
   }
 
   function enforceAutoplayIfFlagged() {
@@ -1354,6 +1532,8 @@
     const tryPlay = () => {
       attempts++;
       const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      autoDismissBlockingPopups();
+      ensureUnmuted();
       if (video) {
         if (video.paused) {
           video.play().catch((err) => {
@@ -1414,9 +1594,17 @@
 
   function triggerEndOfTrackShuffle(video) {
     if (!settings.enabled || isNavigating || !getPlaylistIdFromUrl() || video.loop) return;
-    try {
-      video.pause();
-    } catch (_) {}
+    if (Date.now() - lastNavCompletedAt < 3000) return;
+    if (video.readyState < 2 && !video.ended) return;
+    // Do NOT pause if video is in Picture-in-Picture so iOS keeps the PiP miniplayer open across tracks
+    const inPiP =
+      video.webkitPresentationMode === "picture-in-picture" ||
+      document.pictureInPictureElement === video;
+    if (!inPiP) {
+      try {
+        video.pause();
+      } catch (_) {}
+    }
     playNextRandomTrack();
   }
 
@@ -1438,7 +1626,16 @@
 
     video.addEventListener("play", () => {
       window.__rsUserPaused = false;
+      if (settings.enabled && Date.now() - lastNavCompletedAt < 8000) {
+        ensureUnmuted();
+      }
       syncNativeNowPlaying();
+    });
+
+    video.addEventListener("loadeddata", () => {
+      if (settings.enabled && Date.now() - lastNavCompletedAt < 8000) {
+        ensureUnmuted();
+      }
     });
 
     video.addEventListener("pause", () => {
@@ -1508,8 +1705,11 @@
 
       if (data.type === "RAWSHUFFLE_SPA_NAV_DONE") {
         isNavigating = false;
+        lastNavCompletedAt = Date.now();
         if (data.videoId) livePlayerVideoId = data.videoId;
         attachVideoListeners();
+        ensureUnmuted();
+        autoDismissBlockingPopups();
         enforceAutoplayIfFlagged();
         renderUI();
         return;
@@ -2090,6 +2290,7 @@
       }
       if (settings.enabled && getPlaylistIdFromUrl()) {
         killYouTubeNativeShuffle();
+        autoDismissBlockingPopups();
       }
       if (getPlaylistIdFromUrl() && !document.getElementById("rawshuffle-bar")) {
         renderUI();

@@ -1,10 +1,11 @@
 /**
  * RawShuffle Page Bridge (runs in YouTube / YT Music MAIN world at document_start)
- * 1. Triggers native in-page SPA navigation (ytd-app & ytmusic-app) with zero reload.
- * 2. Suppresses YouTube Music's "Leave site?" beforeunload prompt during intentional RawShuffle skips.
- * 3. Reports the live HTML5 player's current videoId (essential for YouTube Music where the URL stays /playlist?list=...).
- * 4. Wraps MediaSession.prototype.setActionHandler so PiP, lock-screen, and media keys follow RawShuffle.
- * 5. Reads live window.ytcfg.data_ for authenticated private playlists, Liked Videos, and YouTube Music.
+ * 1. Triggers native in-page SPA navigation (ytd-app, ytmusic-app, & m.youtube.com loadVideoById) with zero reload.
+ * 2. Keeps playback unmuted across iOS Safari & LiveContainer WKWebView transitions via player.unMute() + in-place switching.
+ * 3. Suppresses YouTube Music's "Leave site?" beforeunload prompt during intentional RawShuffle skips.
+ * 4. Reports live HTML5 player videoId for YouTube Music & Mobile YouTube.
+ * 5. Wraps MediaSession.prototype.setActionHandler so PiP, lock-screen, and media keys follow RawShuffle.
+ * 6. Reads live window.ytcfg.data_ for authenticated private playlists, Liked Videos, and YouTube Music.
  */
 (() => {
   if (window.__rawshuffleBridgeReady) return;
@@ -18,7 +19,7 @@
   const INTERCEPTED_ACTIONS = new Set(["nexttrack", "previoustrack"]);
   const nativeHandlers = { nexttrack: null, previoustrack: null };
 
-  // Capture-phase beforeunload guard registered at document_start (runs before YouTube Music's own listeners)
+  // Capture-phase beforeunload guard registered at document_start
   window.addEventListener(
     "beforeunload",
     (e) => {
@@ -32,7 +33,9 @@
   function getLivePlayer() {
     try {
       const mp = document.getElementById("movie_player");
-      if (mp && typeof mp.getVideoData === "function") return mp;
+      if (mp && (typeof mp.getVideoData === "function" || typeof mp.loadVideoById === "function")) {
+        return mp;
+      }
       const ytmPlayer = document.querySelector("ytmusic-player");
       if (ytmPlayer?.playerApi && typeof ytmPlayer.playerApi.getVideoData === "function") {
         return ytmPlayer.playerApi;
@@ -58,6 +61,49 @@
       }
     } catch (_) {}
     return null;
+  }
+
+  function forceUnmutePlayer() {
+    try {
+      const p = getLivePlayer();
+      if (p) {
+        if (typeof p.unMute === "function") p.unMute();
+        if (typeof p.getVolume === "function" && typeof p.setVolume === "function") {
+          const vol = p.getVolume();
+          if (typeof vol === "number" && vol <= 0) p.setVolume(100);
+        }
+      }
+    } catch (_) {}
+
+    try {
+      const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      if (video) {
+        if (video.muted) video.muted = false;
+        if (video.volume === 0) video.volume = 1.0;
+      }
+    } catch (_) {}
+
+    // Click mobile/desktop YouTube "Tap to unmute" overlay if visible
+    try {
+      const unmuteSelectors = [
+        "button.ytp-unmute",
+        ".ytp-unmute",
+        ".ytp-unmute-inner",
+        'button[aria-label="Unmute"]',
+        'button[aria-label="Tap to unmute"]',
+        'button[aria-label*="Unmute" i]',
+        ".ytm-mute-button"
+      ];
+      for (const sel of unmuteSelectors) {
+        const el = document.querySelector(sel);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          el.click();
+          break;
+        }
+      }
+    } catch (_) {}
   }
 
   function reportPlayerState(force = false) {
@@ -188,10 +234,38 @@
   }
 
   function notifyNavDone(videoId) {
+    forceUnmutePlayer();
+    setTimeout(forceUnmutePlayer, 250);
+    setTimeout(forceUnmutePlayer, 700);
     reportPlayerState(true);
     try {
       window.postMessage({ type: "RAWSHUFFLE_SPA_NAV_DONE", videoId }, window.location.origin);
     } catch (_) {}
+  }
+
+  function tryLoadVideoInPlace(videoId, url, shouldReplaceUrl) {
+    const player = getLivePlayer();
+    if (!player || typeof player.loadVideoById !== "function") return false;
+    try {
+      forceUnmutePlayer();
+      try {
+        player.loadVideoById({ videoId, startSeconds: 0 });
+      } catch (_) {
+        player.loadVideoById(videoId, 0);
+      }
+      if (shouldReplaceUrl) {
+        try {
+          window.history.replaceState(window.history.state, "", url);
+        } catch (_) {}
+      }
+      try {
+        if (typeof player.unMute === "function") player.unMute();
+        if (typeof player.playVideo === "function") player.playVideo();
+      } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   function performNavigation({ videoId, playlistId, index }) {
@@ -200,6 +274,26 @@
     const fullUrl = `${window.location.origin}${url}`;
     const beforeHref = window.location.href;
     const isMusic = window.location.hostname === "music.youtube.com";
+    const isMobile = window.location.hostname === "m.youtube.com";
+
+    // Unmute existing player immediately before switching tracks
+    forceUnmutePlayer();
+
+    // Mobile YouTube (m.youtube.com): reuse the existing unlocked <video> via loadVideoById first!
+    // This avoids a full page reload on iOS Safari & LiveContainer so playback stays UNMUTED & uninterrupted.
+    if (isMobile && window.location.pathname === "/watch") {
+      if (tryLoadVideoInPlace(videoId, url, true)) {
+        setTimeout(() => {
+          if (myToken !== navAttemptToken) return;
+          if (getLivePlayerVideoId() === videoId) {
+            notifyNavDone(videoId);
+          } else {
+            safeLocationNavigate(fullUrl);
+          }
+        }, 850);
+        return;
+      }
+    }
 
     const endpoint = {
       commandMetadata: {
@@ -221,12 +315,11 @@
     const appEl = ytdApp || ytmApp;
 
     if (!appEl) {
-      // Mobile YouTube (m.youtube.com) or fallback environment
       safeLocationNavigate(fullUrl);
       return;
     }
 
-    // Tier 1: Native Polymer yt-navigate event (zero reload, updates title/art/lyrics)
+    // Tier 1: Native Polymer yt-navigate event (zero reload)
     try {
       if (isMusic && typeof appEl.fire === "function") {
         appEl.fire("yt-navigate", { endpoint });
@@ -241,7 +334,6 @@
       }
     } catch (_) {}
 
-    // Verify whether Tier 1 succeeded (either URL updated OR live HTML5 player switched to target videoId)
     setTimeout(() => {
       if (myToken !== navAttemptToken) return;
       const curVid = getLivePlayerVideoId();
@@ -250,7 +342,7 @@
         return;
       }
 
-      // Tier 2 (YouTube Music): Try direct ytmusic-app.navigate or #movie_player.loadVideoById (still zero reload!)
+      // Tier 2 (YouTube Music): ytmusic-app.navigate or #movie_player.loadVideoById (zero reload!)
       if (isMusic) {
         try {
           if (typeof ytmApp?.navigate === "function") {
@@ -264,15 +356,7 @@
             notifyNavDone(videoId);
             return;
           }
-          const player = getLivePlayer();
-          if (player && typeof player.loadVideoById === "function") {
-            try {
-              player.loadVideoById({ videoId });
-            } catch (_) {
-              try {
-                player.loadVideoById(videoId);
-              } catch (_) {}
-            }
+          if (tryLoadVideoInPlace(videoId, url, false)) {
             setTimeout(() => {
               if (myToken !== navAttemptToken) return;
               if (getLivePlayerVideoId() === videoId) {
@@ -288,7 +372,7 @@
         return;
       }
 
-      // Tier 3 (Desktop YouTube fallback): Guarded full navigation with beforeunload suppressed
+      // Tier 3 (Desktop YouTube fallback): Guarded navigation with beforeunload suppressed
       if (window.location.href === beforeHref) {
         safeLocationNavigate(fullUrl);
       } else {
@@ -304,6 +388,11 @@
 
     if (data.type === "RAWSHUFFLE_MEDIA_SESSION_STATE") {
       applyMediaSessionState(data.active);
+      return;
+    }
+
+    if (data.type === "RAWSHUFFLE_FORCE_UNMUTE") {
+      forceUnmutePlayer();
       return;
     }
 
