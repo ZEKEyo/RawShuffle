@@ -1,6 +1,8 @@
 // RawShuffleYT.m — Order-Preserving Full-Playlist (2,500+) CSPRNG Random-Jump Tweak for YouTube iOS (v21.45.4 / YouMod)
-// Uses YouTube's own YTWatchFlowController (updateNextVideoEndpoint + playNextVideo) for real native playback,
-// resolves GPBMessage @dynamic setters safely, and indexes full 2,500+ playlists via Elements/watchEndpoint + WEB/IOS browse.
+// - Full 2,500+ playlist indexing (authenticated IOS browse + WEB fallback)
+// - Native playback via YTWatchFlowController while preserving exact 1..N playlist order
+// - Clean 0:00 start on every random jump (fresh YTIWatchEndpoint + continuePlayback=NO + player seekToTime:0.0)
+// - Live playlist header counter sync (updates YouTube's native "201/2472" header to the real "#X/N" position)
 // Zero CydiaSubstrate dependency — links only Foundation, UIKit, CoreGraphics, QuartzCore, Security, MediaPlayer.
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
@@ -15,9 +17,10 @@
 static __weak id gQueueController = nil;
 static __weak id gWatchController = nil;
 static __weak id gWatchFlowController = nil;
-static __weak id gCollectionVC = nil;
+static __weak id gPlayerViewController = nil;
+static __weak id gPlaylistPanelView = nil;
 
-// Original IMPs for YTWatchFlowController so our jumps never recurse infinitely
+// Original IMPs for YTWatchFlowController
 typedef void (*RSFlowUpdateFn)(id, SEL, id, id, id);
 typedef BOOL (*RSFlowBoolFn)(id, SEL);
 typedef void (*RSFlowVoidFn)(id, SEL);
@@ -26,9 +29,9 @@ static RSFlowBoolFn gOrigFlowPlayNext = NULL;
 static RSFlowBoolFn gOrigFlowPlayPrev = NULL;
 static RSFlowVoidFn gOrigFlowPlayAutoplay = NULL;
 
-// Authentic YTICommand templates captured from live YouTube state
-static id gGoldenNextEndpoint = nil;      // Captured from YTWatchFlowController updateNextVideoEndpoint:
-static id gLastNavEndpointTemplate = nil; // Captured from YTIPlaylistPanelVideoRenderer navigationEndpoint
+// Authentic YTICommand fallback template
+static id gGoldenNextEndpoint = nil;
+static id gLastNavEndpointTemplate = nil;
 static id gLastWatchTransition = nil;
 
 // Read-only ordered playlist state
@@ -52,9 +55,10 @@ static NSInteger gHistoryPointer = -1;
 
 // Guards & diagnostics
 static BOOL gIsRawShuffleJumping = NO;
+static BOOL gNeedsSeekZeroAfterJump = NO;
 static CFAbsoluteTime gLastJumpTimestamp = 0;
 static NSMutableArray<NSString *> *gDiagNotes = nil;
-static BOOL gLoggedGoldenEndpointOnce = NO;
+static BOOL gLoggedPlayerSeekInfoOnce = NO;
 
 static void rs_yt_init_globals(void) {
     static dispatch_once_t onceToken;
@@ -84,7 +88,7 @@ static void rs_yt_note(NSString *note) {
     if (!note.length) return;
     rs_yt_init_globals();
     @synchronized(gDiagNotes) {
-        if (gDiagNotes.count < 50 && ![gDiagNotes containsObject:note]) {
+        if (gDiagNotes.count < 55 && ![gDiagNotes containsObject:note]) {
             [gDiagNotes addObject:note];
         }
     }
@@ -96,7 +100,6 @@ static void rs_yt_note(NSString *note) {
 static id _Nullable rs_safe_obj_getter(id _Nullable obj, NSString *selName) {
     if (!obj || !selName.length) return nil;
     SEL sel = NSSelectorFromString(selName);
-    // CRITICAL: respondsToSelector: triggers GPBMessage +resolveInstanceMethod: for @dynamic protobuf properties!
     if (![obj respondsToSelector:sel]) return nil;
     Method m = class_getInstanceMethod(object_getClass(obj), sel);
     if (!m || method_getNumberOfArguments(m) != 2) return nil;
@@ -131,10 +134,22 @@ static NSInteger rs_safe_int_getter(id _Nullable obj, NSString *selName, NSInteg
     return defaultVal;
 }
 
+static double rs_safe_double_getter(id _Nullable obj, NSString *selName, double defaultVal) {
+    if (!obj || !selName.length) return defaultVal;
+    SEL sel = NSSelectorFromString(selName);
+    if (![obj respondsToSelector:sel]) return defaultVal;
+    Method m = class_getInstanceMethod(object_getClass(obj), sel);
+    if (!m || method_getNumberOfArguments(m) != 2) return defaultVal;
+    const char *enc = method_getTypeEncoding(m);
+    if (!enc) return defaultVal;
+    if (enc[0] == 'd') return ((double (*)(id, SEL))objc_msgSend)(obj, sel);
+    if (enc[0] == 'f') return (double)((float (*)(id, SEL))objc_msgSend)(obj, sel);
+    return defaultVal;
+}
+
 static BOOL rs_safe_obj_setter(id _Nullable obj, NSString *selName, NSString * _Nullable kvcKey, id _Nullable val) {
     if (!obj || !selName.length) return NO;
     SEL sel = NSSelectorFromString(selName);
-    // CRITICAL: respondsToSelector: materializes GPBMessage @dynamic setters!
     if ([obj respondsToSelector:sel]) {
         Method m = class_getInstanceMethod(object_getClass(obj), sel);
         if (m && method_getNumberOfArguments(m) == 3) {
@@ -147,10 +162,7 @@ static BOOL rs_safe_obj_setter(id _Nullable obj, NSString *selName, NSString * _
         }
     }
     if (kvcKey.length) {
-        @try {
-            [obj setValue:val forKey:kvcKey];
-            return YES;
-        } @catch (__unused NSException *ex) {}
+        @try { [obj setValue:val forKey:kvcKey]; return YES; } @catch (__unused NSException *ex) {}
     }
     return NO;
 }
@@ -170,11 +182,23 @@ static BOOL rs_safe_int_setter(id _Nullable obj, NSString *selName, NSString * _
         }
     }
     if (kvcKey.length) {
-        @try {
-            [obj setValue:@(val) forKey:kvcKey];
-            return YES;
-        } @catch (__unused NSException *ex) {}
+        @try { [obj setValue:@(val) forKey:kvcKey]; return YES; } @catch (__unused NSException *ex) {}
     }
+    return NO;
+}
+
+static BOOL rs_safe_double_setter(id _Nullable obj, NSString *selName, double val) {
+    if (!obj || !selName.length) return NO;
+    SEL sel = NSSelectorFromString(selName);
+    if (![obj respondsToSelector:sel]) return NO;
+    Method m = class_getInstanceMethod(object_getClass(obj), sel);
+    if (!m || method_getNumberOfArguments(m) != 3) return NO;
+    const char *ret = method_getTypeEncoding(m);
+    if (!ret || ret[0] != 'v') return NO;
+    char argType[16] = {0};
+    method_getArgumentType(m, 2, argType, sizeof(argType));
+    if (argType[0] == 'd') { ((void (*)(id, SEL, double))objc_msgSend)(obj, sel, val); return YES; }
+    if (argType[0] == 'f') { ((void (*)(id, SEL, float))objc_msgSend)(obj, sel, (float)val); return YES; }
     return NO;
 }
 
@@ -250,6 +274,94 @@ static void rs_yt_refresh_hud_badge(void) {
     });
 }
 
+// Safely seek the live YouTube player to 0.0 seconds (fixes previous-track timestamp carryover!)
+static BOOL rs_yt_seek_player_to_zero(id _Nullable playerHint, NSString *reason) {
+    NSMutableArray *targets = [NSMutableArray array];
+    if (playerHint) [targets addObject:playerHint];
+    if (gPlayerViewController) [targets addObject:gPlayerViewController];
+    if (gWatchController) {
+        id pvc = rs_safe_obj_getter(gWatchController, @"playerViewController")
+              ?: rs_safe_obj_getter(gWatchController, @"playbackController");
+        if (pvc) [targets addObject:pvc];
+        id wvc = rs_safe_obj_getter(gWatchController, @"watchViewController");
+        if (wvc) {
+            id wpvc = rs_safe_obj_getter(wvc, @"playerViewController");
+            if (wpvc) [targets addObject:wpvc];
+        }
+    }
+
+    NSArray<NSString *> *seekSels = @[@"seekToTime:", @"scrubToTime:", @"seekToEndOfMedia:"];
+    for (id obj in targets) {
+        for (NSString *sName in @[@"seekToTime:", @"scrubToTime:"]) {
+            if (rs_safe_double_setter(obj, sName, 0.0)) {
+                [[RawShuffleSettings shared] recordHookHit:[NSString stringWithFormat:@"SeekZero.%@", reason]];
+                return YES;
+            }
+        }
+        // Check 2-arg seekToTime:seekSource: [v28@0:8d16i24] or [v32@0:8d16q24]
+        SEL s2 = NSSelectorFromString(@"seekToTime:seekSource:");
+        if ([obj respondsToSelector:s2]) {
+            Method m = class_getInstanceMethod(object_getClass(obj), s2);
+            if (m && method_getNumberOfArguments(m) == 4) {
+                char a2[16] = {0}, a3[16] = {0};
+                method_getArgumentType(m, 2, a2, sizeof(a2));
+                method_getArgumentType(m, 3, a3, sizeof(a3));
+                if (a2[0] == 'd' && (a3[0] == 'i' || a3[0] == 'q' || a3[0] == 'I' || a3[0] == 'Q')) {
+                    if (a3[0] == 'i' || a3[0] == 'I') {
+                        ((void (*)(id, SEL, double, int))objc_msgSend)(obj, s2, 0.0, 0);
+                    } else {
+                        ((void (*)(id, SEL, double, long long))objc_msgSend)(obj, s2, 0.0, 0);
+                    }
+                    [[RawShuffleSettings shared] recordHookHit:[NSString stringWithFormat:@"SeekZero2.%@", reason]];
+                    return YES;
+                }
+            }
+        }
+        if (!gLoggedPlayerSeekInfoOnce) {
+            gLoggedPlayerSeekInfoOnce = YES;
+            Class cls = object_getClass(obj);
+            unsigned int mc = 0;
+            Method *ms = class_copyMethodList(cls, &mc);
+            NSMutableArray<NSString *> *found = [NSMutableArray array];
+            for (unsigned int i = 0; i < mc && found.count < 12; i++) {
+                const char *sn = sel_getName(method_getName(ms[i]));
+                if (!sn) continue;
+                NSString *ss = [NSString stringWithUTF8String:sn];
+                if ([ss rangeOfString:@"seek" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+                    [ss rangeOfString:@"mediaTime" options:NSCaseInsensitiveSearch].location != NSNotFound) {
+                    const char *enc = method_getTypeEncoding(ms[i]) ?: "?";
+                    [found addObject:[NSString stringWithFormat:@"%@[%s]", ss, enc]];
+                }
+            }
+            if (ms) free(ms);
+            if (found.count > 0) {
+                rs_yt_note([NSString stringWithFormat:@"PlayerSeekSels(%@): %@", NSStringFromClass(cls), [found componentsJoinedByString:@", "]]);
+            }
+        }
+    }
+    (void)seekSels;
+    return NO;
+}
+
+static NSString *rs_yt_format_real_count_text(NSString * _Nullable origText) {
+    NSUInteger total = 0;
+    NSInteger pos = -1;
+    @synchronized(gStateLock) {
+        total = gFullVideoIDs.count;
+        pos = gCurrentVideoPos;
+    }
+    if (pos < 0 || total == 0) return origText ?: @"";
+    NSString *replacement = [NSString stringWithFormat:@"%ld/%lu", (long)(pos + 1), (unsigned long)total];
+    if (!origText.length) return replacement;
+
+    NSRegularExpression *rx = [NSRegularExpression regularExpressionWithPattern:@"\\b\\d+\\s*/\\s*\\d+\\b" options:0 error:nil];
+    NSTextCheckingResult *m = [rx firstMatchInString:origText options:0 range:NSMakeRange(0, origText.length)];
+    if (m && m.range.location != NSNotFound) {
+        return [origText stringByReplacingCharactersInRange:m.range withString:replacement];
+    }
+    return replacement;
+}
+
 // Forward declaration
 static void rs_yt_start_full_playlist_index(NSString *playlistId);
 
@@ -305,7 +417,7 @@ static void rs_yt_capture_from_url_and_headers(NSURL * _Nullable url, NSDictiona
 }
 
 // ============================================================================
-// Full 2,500+ Playlist Background Indexer (Universal JSON + Elements + WEB Browse)
+// Full 2,500+ Playlist Background Indexer
 // ============================================================================
 static BOOL rs_is_valid_yt_vid(id _Nullable obj) {
     if (![obj isKindOfClass:[NSString class]]) return NO;
@@ -342,7 +454,6 @@ static void rs_extract_browse_items_and_tokens(id node,
     if (![node isKindOfClass:[NSDictionary class]]) return;
     NSDictionary *dict = (NSDictionary *)node;
 
-    // 1. Always collect continuation tokens (never ignore siblings)
     NSDictionary *cc = dict[@"continuationCommand"];
     if ([cc isKindOfClass:[NSDictionary class]]) {
         NSString *tok = cc[@"token"];
@@ -354,7 +465,6 @@ static void rs_extract_browse_items_and_tokens(id node,
         if ([tok isKindOfClass:[NSString class]] && tok.length > 0) [tokensOut addObject:tok];
     }
 
-    // 2. Classic & modern video renderers
     for (NSString *rKey in @[@"playlistVideoRenderer", @"playlistPanelVideoRenderer", @"compactVideoRenderer", @"videoWithContextRenderer", @"gridVideoRenderer"]) {
         NSDictionary *r = dict[rKey];
         if ([r isKindOfClass:[NSDictionary class]]) {
@@ -367,7 +477,6 @@ static void rs_extract_browse_items_and_tokens(id node,
         rs_add_unique_vid(lv[@"contentId"], vidsOut, seenVids);
     }
 
-    // 3. Universal watchEndpoint matcher (works inside YouTube iOS v21 elementRenderer / newElement / onTap!)
     NSDictionary *we = dict[@"watchEndpoint"];
     if ([we isKindOfClass:[NSDictionary class]]) {
         NSString *vid = we[@"videoId"];
@@ -379,7 +488,6 @@ static void rs_extract_browse_items_and_tokens(id node,
         }
     }
 
-    // 4. Direct (videoId + matching playlistId) dict inside Elements models
     id directVid = dict[@"videoId"];
     id directPid = dict[@"playlistId"];
     if (rs_is_valid_yt_vid(directVid) && [directPid isKindOfClass:[NSString class]]) {
@@ -397,40 +505,6 @@ static void rs_extract_browse_items_and_tokens(id node,
         }
         rs_extract_browse_items_and_tokens(dict[k], targetPidNorm, vidsOut, seenVids, tokensOut);
     }
-}
-
-static NSString *rs_find_first_content_item_keys(id node, NSInteger depth) {
-    if (!node || depth > 10) return @"";
-    if ([node isKindOfClass:[NSArray class]]) {
-        for (id el in (NSArray *)node) {
-            NSString *r = rs_find_first_content_item_keys(el, depth + 1);
-            if (r.length) return r;
-        }
-        return @"";
-    }
-    if (![node isKindOfClass:[NSDictionary class]]) return @"";
-    NSDictionary *d = (NSDictionary *)node;
-    NSArray *items = d[@"contents"] ?: d[@"continuationItems"];
-    if ([items isKindOfClass:[NSArray class]] && items.count > 0) {
-        id first = items.firstObject;
-        if ([first isKindOfClass:[NSDictionary class]]) {
-            NSArray *keys = [(NSDictionary *)first allKeys];
-            if ([keys containsObject:@"elementRenderer"] || [keys containsObject:@"playlistVideoRenderer"] || [keys containsObject:@"itemSectionRenderer"]) {
-                // Drill down into itemSectionRenderer if needed
-                if ([keys containsObject:@"itemSectionRenderer"]) {
-                    NSString *sub = rs_find_first_content_item_keys(first[@"itemSectionRenderer"], depth + 1);
-                    if (sub.length) return sub;
-                }
-                return [keys componentsJoinedByString:@","];
-            }
-        }
-    }
-    for (NSString *k in d) {
-        if ([k isEqualToString:@"header"] || [k isEqualToString:@"responseContext"] || [k isEqualToString:@"frameworkUpdates"]) continue;
-        NSString *r = rs_find_first_content_item_keys(d[k], depth + 1);
-        if (r.length) return r;
-    }
-    return @"";
 }
 
 static NSDictionary * _Nullable rs_sync_json_post(NSString *urlStr, NSDictionary<NSString *, NSString *> *headers, NSDictionary *bodyObj, NSInteger *outStatus) {
@@ -501,12 +575,7 @@ static NSArray<NSString *> *rs_run_browse_crawl(NSString *urlStr,
     }
 
     rs_extract_browse_items_and_tokens(firstJson, targetPidNorm, vids, seenVids, tokenQueue);
-    if (vids.count == 0) {
-        NSString *sampleKeys = rs_find_first_content_item_keys(firstJson, 0);
-        rs_yt_note([NSString stringWithFormat:@"FullIndex(%@): 0 vids on page 1 (HTTP %ld, tokens=%lu, keys=%@)",
-                    label, (long)status, (unsigned long)tokenQueue.count, sampleKeys.length ? sampleKeys : @"?"]);
-        return vids; // Abort immediately instead of crawling 40 empty pages!
-    }
+    if (vids.count == 0) return vids;
 
     NSUInteger pages = 1;
     while (tokenQueue.count > 0 && pages < 150) {
@@ -562,7 +631,6 @@ static void rs_yt_start_full_playlist_index(NSString *playlistId) {
 
             NSArray<NSString *> *bestVids = @[];
 
-            // Path A1: Authenticated IOS browse (supports Private playlists & Liked Videos LL!)
             if (bearer.length > 0 && apiKey.length > 0) {
                 NSString *urlStr = [NSString stringWithFormat:@"https://youtubei.googleapis.com/youtubei/v1/browse?key=%@&prettyPrint=false", apiKey];
                 NSMutableDictionary<NSString *, NSString *> *hdrs = [NSMutableDictionary dictionaryWithDictionary:@{
@@ -585,7 +653,6 @@ static void rs_yt_start_full_playlist_index(NSString *playlistId) {
 
                 bestVids = rs_run_browse_crawl(urlStr, hdrs, @{ @"client": clientDict }, browseId, pidNorm, pidCopy, @"IOS-Auth");
 
-                // Path A2: Authenticated classic ANDROID/IOS fallback if v21 returned binary Elements with 0 JSON vids
                 if (bestVids.count == 0) {
                     NSMutableDictionary<NSString *, NSString *> *hdrsClassic = [hdrs mutableCopy];
                     hdrsClassic[@"X-YouTube-Client-Name"] = @"3";
@@ -602,7 +669,6 @@ static void rs_yt_start_full_playlist_index(NSString *playlistId) {
                 }
             }
 
-            // Path B: Direct WEB InnerTube /browse (works cleanly for Public & Unlisted playlists with full continuations!)
             if (bestVids.count <= 200) {
                 NSString *webUA = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
                 NSString *pageUrl = [NSString stringWithFormat:@"https://www.youtube.com/playlist?list=%@", pidNorm];
@@ -632,9 +698,7 @@ static void rs_yt_start_full_playlist_index(NSString *playlistId) {
 
                     NSString *bUrl = [NSString stringWithFormat:@"https://www.youtube.com/youtubei/v1/browse?key=%@&prettyPrint=false", webKey];
                     NSArray<NSString *> *webVids = rs_run_browse_crawl(bUrl, hdrs, @{ @"client": clientDict }, browseId, pidNorm, pidCopy, @"WEB-Browse");
-                    if (webVids.count > bestVids.count) {
-                        bestVids = webVids;
-                    }
+                    if (webVids.count > bestVids.count) bestVids = webVids;
                 }
             }
 
@@ -777,9 +841,9 @@ static void rs_yt_observe_playlist_panel(id _Nullable panelObj, NSString *source
         rs_yt_record_history_pos(gCurrentVideoPos);
     }
 
-    rs_yt_note([NSString stringWithFormat:@"%@ => panel=%lu full=%lu pos=#%ld cmdMap=%lu",
+    rs_yt_note([NSString stringWithFormat:@"%@ => panel=%lu full=%lu pos=#%ld",
                 sourceTag, (unsigned long)panelVids.count, (unsigned long)gFullVideoIDs.count,
-                (long)(gCurrentVideoPos + 1), (unsigned long)cmdMap.count]);
+                (long)(gCurrentVideoPos + 1)]);
     rs_yt_refresh_hud_badge();
 
     if (shouldKickFullIndex) {
@@ -827,46 +891,35 @@ static NSInteger rs_yt_pick_random_video_pos(NSUInteger totalCount, NSInteger ex
 }
 
 // ============================================================================
-// Build Verified Authentic YTICommand for ANY Song (1..2,500+)
+// Build Brand-New Clean YTICommand + YTIWatchEndpoint (Zero Timestamp Leakage!)
 // ============================================================================
-static id _Nullable rs_yt_build_verified_watch_command(NSString *videoId, NSString * _Nullable playlistId, NSUInteger targetPos) {
+static id _Nullable rs_yt_build_clean_watch_command(NSString *videoId, NSString * _Nullable playlistId, NSUInteger targetPos) {
     if (!videoId.length) return nil;
 
-    // 1. Prefer an authentic YTICommand straight from the panel if its watchEndpoint.videoId matches!
-    id exact = nil;
-    id tmpl = nil;
-    @synchronized(gStateLock) {
-        exact = gPanelNavEndpointByVid[videoId];
-        tmpl = gGoldenNextEndpoint ?: gLastNavEndpointTemplate;
-    }
-    if (exact && [rs_yt_cmd_video_id(exact) isEqualToString:videoId]) {
-        return exact;
+    // 1. Prefer a brand-new clean YTICommand + YTIWatchEndpoint so ZERO stale startTimeSeconds / playerParams
+    //    can ever carry over from the previous track!
+    Class cmdCls = NSClassFromString(@"YTICommand");
+    Class weCls = NSClassFromString(@"YTIWatchEndpoint");
+    id cmd = nil;
+    id we = nil;
+
+    if (cmdCls && weCls) {
+        cmd = [[cmdCls alloc] init];
+        we = [[weCls alloc] init];
     }
 
-    if (!tmpl && gLastWatchTransition) {
-        tmpl = rs_safe_obj_getter(gLastWatchTransition, @"navigationEndpoint");
+    // Fallback to copying a template only if direct class init failed
+    if (!cmd || !we) {
+        id tmpl = gGoldenNextEndpoint ?: gLastNavEndpointTemplate ?: rs_safe_obj_getter(gLastWatchTransition, @"navigationEndpoint");
+        if (tmpl && [tmpl conformsToProtocol:@protocol(NSCopying)]) {
+            cmd = [tmpl copy];
+            id oldWe = rs_safe_obj_getter(cmd, @"watchEndpoint");
+            we = (oldWe && [oldWe conformsToProtocol:@protocol(NSCopying)]) ? [oldWe copy] : (weCls ? [[weCls alloc] init] : nil);
+        }
     }
 
-    // 2. Copy our golden YTICommand template (or instantiate fresh YTICommand + YTIWatchEndpoint)
-    id cmdCopy = nil;
-    if (tmpl && [tmpl conformsToProtocol:@protocol(NSCopying)]) {
-        cmdCopy = [tmpl copy];
-    } else {
-        Class cmdCls = NSClassFromString(@"YTICommand");
-        if (cmdCls) cmdCopy = [[cmdCls alloc] init];
-    }
-    if (!cmdCopy) return nil;
+    if (!cmd || !we) return nil;
 
-    id we = rs_safe_obj_getter(cmdCopy, @"watchEndpoint");
-    if (we && [we conformsToProtocol:@protocol(NSCopying)]) {
-        we = [we copy];
-    } else if (!we) {
-        Class weCls = NSClassFromString(@"YTIWatchEndpoint");
-        if (weCls) we = [[weCls alloc] init];
-    }
-    if (!we) return nil;
-
-    // Mutate YTIWatchEndpoint using GPBMessage-resolved setters (and verify read-back!)
     rs_safe_obj_setter(we, @"setVideoId:", @"videoId", videoId);
     if (playlistId.length > 0) {
         rs_safe_obj_setter(we, @"setPlaylistId:", @"playlistId", rs_normalize_pid(playlistId));
@@ -874,19 +927,25 @@ static id _Nullable rs_yt_build_verified_watch_command(NSString *videoId, NSStri
     rs_safe_int_setter(we, @"setIndex:", @"index", targetPos);
     rs_safe_obj_setter(we, @"setParams:", @"params", nil);
     rs_safe_obj_setter(we, @"setWatchNextParams:", @"watchNextParams", nil);
+    rs_safe_obj_setter(we, @"setPlayerParams:", @"playerParams", nil);
+    rs_safe_obj_setter(we, @"setPlayerExtraURLParams:", @"playerExtraURLParams", nil);
 
-    rs_safe_obj_setter(cmdCopy, @"setWatchEndpoint:", @"watchEndpoint", we);
+    // Explicitly zero startTimeSeconds / startTime on YTIWatchEndpoint (handles float or double GPB fields)
+    rs_safe_double_setter(we, @"setStartTimeSeconds:", 0.0);
+    rs_safe_double_setter(we, @"setStartTime:", 0.0);
 
-    NSString *checkVid = rs_yt_cmd_video_id(cmdCopy);
+    rs_safe_obj_setter(cmd, @"setWatchEndpoint:", @"watchEndpoint", we);
+
+    NSString *checkVid = rs_yt_cmd_video_id(cmd);
     if (![checkVid isEqualToString:videoId]) {
-        rs_yt_note([NSString stringWithFormat:@"WARN: cmd build mismatch want=%@ got=%@", videoId, checkVid ?: @"nil"]);
+        rs_yt_note([NSString stringWithFormat:@"WARN: clean cmd mismatch want=%@ got=%@", videoId, checkVid ?: @"nil"]);
         return nil;
     }
-    return cmdCopy;
+    return cmd;
 }
 
 // ============================================================================
-// REAL Native Playback via YTWatchFlowController (YouTube's Own Next-Track Engine!)
+// REAL Native Playback via YTWatchFlowController (Starts at 0:00 + Syncs Header!)
 // ============================================================================
 static BOOL rs_yt_jump_to_video_pos(NSInteger targetPos, BOOL pushHistory) {
     rs_yt_init_globals();
@@ -918,6 +977,7 @@ static BOOL rs_yt_jump_to_video_pos(NSInteger targetPos, BOOL pushHistory) {
 
     if (pushHistory) rs_yt_record_history_pos(targetPos);
     gCurrentVideoPos = targetPos;
+    gNeedsSeekZeroAfterJump = YES;
     [RawShuffleSettings shared].shuffleCount++;
 
     dispatch_block_t executePlay = ^{
@@ -925,15 +985,16 @@ static BOOL rs_yt_jump_to_video_pos(NSInteger targetPos, BOOL pushHistory) {
         BOOL played = NO;
         RawShuffleSettings *settings = [RawShuffleSettings shared];
 
-        id targetCmd = rs_yt_build_verified_watch_command(targetVid, pid, (NSUInteger)targetPos);
+        // Reset current player time to 0.0 BEFORE triggering transition so YouTube cannot inherit 2:30!
+        rs_yt_seek_player_to_zero(nil, @"preJump");
+
+        id targetCmd = rs_yt_build_clean_watch_command(targetVid, pid, (NSUInteger)targetPos);
         id prevCmd = (prevVid.length && prevPos >= 0)
-            ? rs_yt_build_verified_watch_command(prevVid, pid, (NSUInteger)prevPos)
+            ? rs_yt_build_clean_watch_command(prevVid, pid, (NSUInteger)prevPos)
             : nil;
 
         NSString *cmdVid = rs_yt_cmd_video_id(targetCmd) ?: @"?";
-        NSString *cmdPid = rs_yt_cmd_playlist_id(targetCmd) ?: @"?";
 
-        // TIER 1 (PRIMARY): YouTube's OWN YTWatchFlowController (updateNextVideoEndpoint + playNextVideo)!
         if (targetCmd && gWatchFlowController && gOrigFlowUpdateEndpoints && gOrigFlowPlayNext) {
             SEL updSel = NSSelectorFromString(@"updateNextVideoEndpoint:prevVideoEndpoint:autoplayVideoEndpoint:");
             SEL nextSel = NSSelectorFromString(@"playNextVideo");
@@ -942,12 +1003,11 @@ static BOOL rs_yt_jump_to_video_pos(NSInteger targetPos, BOOL pushHistory) {
             BOOL ok = gOrigFlowPlayNext(gWatchFlowController, nextSel);
 
             [settings recordHookHit:(ok ? @"Play.Flow.playNextVideo.YES" : @"Play.Flow.playNextVideo.NO")];
-            rs_yt_note([NSString stringWithFormat:@"FlowJump -> %@ (vid=%@, pid=%@, pos=#%ld)",
-                        ok ? @"YES" : @"NO", cmdVid, cmdPid, (long)(targetPos + 1)]);
+            rs_yt_note([NSString stringWithFormat:@"FlowJump -> %@ (vid=%@, pos=#%ld/%lu)",
+                        ok ? @"YES" : @"NO", cmdVid, (long)(targetPos + 1), (unsigned long)total]);
             played = ok;
         }
 
-        // TIER 2 (Fallback): Direct YTWatchTransition(initWithNavEndpoint:) -> YTWatchController
         if (!played && targetCmd && gWatchController) {
             Class wtCls = NSClassFromString(@"YTWatchTransition");
             SEL initSel = NSSelectorFromString(@"initWithNavEndpoint:");
@@ -963,6 +1023,19 @@ static BOOL rs_yt_jump_to_video_pos(NSInteger targetPos, BOOL pushHistory) {
                 }
             }
         }
+
+        // Belt-and-suspenders post-jump seek check in case player loads asynchronously
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (gNeedsSeekZeroAfterJump && (CFAbsoluteTimeGetCurrent() - gLastJumpTimestamp) < 5.0) {
+                double mt = rs_safe_double_getter(gPlayerViewController, @"currentVideoMediaTime", -1.0);
+                if (mt < 0) mt = rs_safe_double_getter(gPlayerViewController, @"mediaTime", -1.0);
+                if (mt < 0 || mt > 1.2) {
+                    if (rs_yt_seek_player_to_zero(nil, @"postJumpTimer")) {
+                        gNeedsSeekZeroAfterJump = NO;
+                    }
+                }
+            }
+        });
 
         gIsRawShuffleJumping = NO;
         [[RawShuffleHUD shared] refreshAppearance];
@@ -1075,7 +1148,7 @@ static void rs_install_youtube_hooks(void) {
     }
 
     // -------------------------------------------------------------------------
-    // 1. YTWatchFlowController (PRIMARY ENGINE — Next, Previous, Autoplay, CarPlay, Lock Screen!)
+    // 1. YTWatchFlowController (Playback Engine + Clean 0:00 Start on Load)
     // -------------------------------------------------------------------------
     Class flowCls = NSClassFromString(@"YTWatchFlowController");
     if (flowCls) {
@@ -1086,21 +1159,12 @@ static void rs_install_youtube_hooks(void) {
             method_setImplementation(mUpd, imp_implementationWithBlock(^(id _self, id nextEp, id prevEp, id autoEp) {
                 gWatchFlowController = _self;
                 [settings recordHookHit:@"YTWatchFlowController.updateEndpoints"];
-                if (nextEp && !gIsRawShuffleJumping) {
-                    if (rs_yt_cmd_video_id(nextEp).length == 11) {
-                        gGoldenNextEndpoint = nextEp;
-                    }
-                    if (!gLoggedGoldenEndpointOnce) {
-                        gLoggedGoldenEndpointOnce = YES;
-                        rs_yt_note([NSString stringWithFormat:@"GoldenNextEp => %@ (vid=%@, pid=%@)",
-                                    NSStringFromClass(object_getClass(nextEp)),
-                                    rs_yt_cmd_video_id(nextEp) ?: @"nil",
-                                    rs_yt_cmd_playlist_id(nextEp) ?: @"nil"]);
-                    }
+                if (nextEp && !gIsRawShuffleJumping && rs_yt_cmd_video_id(nextEp).length == 11) {
+                    gGoldenNextEndpoint = nextEp;
                 }
                 gOrigFlowUpdateEndpoints(_self, updSel, nextEp, prevEp, autoEp);
             }));
-            [settings logHook:@"Hooked -[YTWatchFlowController updateNextVideoEndpoint:prevVideoEndpoint:autoplayVideoEndpoint:]"];
+            [settings logHook:@"Hooked -[YTWatchFlowController updateNextVideoEndpoint:...]"];
         }
 
         SEL nextSel = NSSelectorFromString(@"playNextVideo");
@@ -1111,12 +1175,10 @@ static void rs_install_youtube_hooks(void) {
                 gWatchFlowController = _self;
                 if (gIsRawShuffleJumping) return gOrigFlowPlayNext(_self, nextSel);
                 [settings recordHookHit:@"YTWatchFlowController.playNextVideo"];
-                if (settings.enabled && gFullVideoIDs.count > 1 && rs_yt_jump_random_next()) {
-                    return YES;
-                }
+                if (settings.enabled && gFullVideoIDs.count > 1 && rs_yt_jump_random_next()) return YES;
                 return gOrigFlowPlayNext(_self, nextSel);
             }));
-            [settings logHook:@"Hooked -[YTWatchFlowController playNextVideo] (random jump)"];
+            [settings logHook:@"Hooked -[YTWatchFlowController playNextVideo]"];
         }
 
         SEL prevSel = NSSelectorFromString(@"playPreviousVideo");
@@ -1127,12 +1189,10 @@ static void rs_install_youtube_hooks(void) {
                 gWatchFlowController = _self;
                 if (gIsRawShuffleJumping) return gOrigFlowPlayPrev(_self, prevSel);
                 [settings recordHookHit:@"YTWatchFlowController.playPreviousVideo"];
-                if (settings.enabled && gFullVideoIDs.count > 1 && rs_yt_jump_prev()) {
-                    return YES;
-                }
+                if (settings.enabled && gFullVideoIDs.count > 1 && rs_yt_jump_prev()) return YES;
                 return gOrigFlowPlayPrev(_self, prevSel);
             }));
-            [settings logHook:@"Hooked -[YTWatchFlowController playPreviousVideo] (history prev)"];
+            [settings logHook:@"Hooked -[YTWatchFlowController playPreviousVideo]"];
         }
 
         SEL autoSel = NSSelectorFromString(@"playAutoplay");
@@ -1143,12 +1203,31 @@ static void rs_install_youtube_hooks(void) {
                 gWatchFlowController = _self;
                 if (gIsRawShuffleJumping) { gOrigFlowPlayAutoplay(_self, autoSel); return; }
                 [settings recordHookHit:@"YTWatchFlowController.playAutoplay"];
-                if (settings.enabled && gFullVideoIDs.count > 1 && rs_yt_jump_random_next()) {
-                    return;
-                }
+                if (settings.enabled && gFullVideoIDs.count > 1 && rs_yt_jump_random_next()) return;
                 gOrigFlowPlayAutoplay(_self, autoSel);
             }));
-            [settings logHook:@"Hooked -[YTWatchFlowController playAutoplay] (end-of-video random jump)"];
+            [settings logHook:@"Hooked -[YTWatchFlowController playAutoplay]"];
+        }
+
+        // Fires right when the new track's player loads -> force 0:00 if YouTube carried over old timestamp!
+        SEL didLoadSel = NSSelectorFromString(@"playbackControllerDidLoadPlayerWithPlaybackData:");
+        Method mDidLoad = class_getInstanceMethod(flowCls, didLoadSel);
+        if (mDidLoad && method_getNumberOfArguments(mDidLoad) == 3) {
+            IMP origImp = method_getImplementation(mDidLoad);
+            typedef void (*OrigFn)(id, SEL, id);
+            OrigFn origFn = (OrigFn)origImp;
+            method_setImplementation(mDidLoad, imp_implementationWithBlock(^(id _self, id pbData) {
+                gWatchFlowController = _self;
+                origFn(_self, didLoadSel, pbData);
+                [settings recordHookHit:@"YTWatchFlowController.didLoadPlayer"];
+                if (gNeedsSeekZeroAfterJump && (CFAbsoluteTimeGetCurrent() - gLastJumpTimestamp) < 5.0) {
+                    gNeedsSeekZeroAfterJump = NO;
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        rs_yt_seek_player_to_zero(nil, @"didLoadPlayer");
+                    });
+                }
+            }));
+            [settings logHook:@"Hooked -[YTWatchFlowController playbackControllerDidLoadPlayerWithPlaybackData:] (0:00 start)"];
         }
 
         SEL willTrSel = NSSelectorFromString(@"willMakeWatchTransition:fromNavigationEndpoint:");
@@ -1168,8 +1247,66 @@ static void rs_install_youtube_hooks(void) {
     }
 
     // -------------------------------------------------------------------------
-    // 2. YTWatchController: capture flowController + watchController on init
+    // 2. YTWatchTransition: force continuePlayback=NO & forcePlayerReload=YES during RawShuffle jumps
     // -------------------------------------------------------------------------
+    Class wtCls = NSClassFromString(@"YTWatchTransition");
+    if (wtCls) {
+        SEL s4 = NSSelectorFromString(@"initWithNavEndpoint:watchEndpointSource:forcePlayerReload:continuePlayback:");
+        Method m4 = class_getInstanceMethod(wtCls, s4);
+        if (m4 && method_getNumberOfArguments(m4) == 6) {
+            IMP origImp = method_getImplementation(m4);
+            typedef id (*OrigFn)(id, SEL, id, int, BOOL, BOOL);
+            OrigFn origFn = (OrigFn)origImp;
+            method_setImplementation(m4, imp_implementationWithBlock(^id(id _self, id ep, int src, BOOL forceReload, BOOL contPlay) {
+                if (gIsRawShuffleJumping) {
+                    forceReload = YES;
+                    contPlay = NO;
+                    [settings recordHookHit:@"YTWatchTransition.forceFreshStart"];
+                }
+                return origFn(_self, s4, ep, src, forceReload, contPlay);
+            }));
+            [settings logHook:@"Hooked -[YTWatchTransition initWithNavEndpoint:watchEndpointSource:forcePlayerReload:continuePlayback:]"];
+        }
+
+        SEL s3 = NSSelectorFromString(@"initWithNavEndpoint:watchEndpointSource:continuePlayback:");
+        Method m3 = class_getInstanceMethod(wtCls, s3);
+        if (m3 && method_getNumberOfArguments(m3) == 5) {
+            IMP origImp = method_getImplementation(m3);
+            typedef id (*OrigFn)(id, SEL, id, int, BOOL);
+            OrigFn origFn = (OrigFn)origImp;
+            method_setImplementation(m3, imp_implementationWithBlock(^id(id _self, id ep, int src, BOOL contPlay) {
+                if (gIsRawShuffleJumping) {
+                    contPlay = NO;
+                    [settings recordHookHit:@"YTWatchTransition.forceFreshStart3"];
+                }
+                return origFn(_self, s3, ep, src, contPlay);
+            }));
+            [settings logHook:@"Hooked -[YTWatchTransition initWithNavEndpoint:watchEndpointSource:continuePlayback:]"];
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. YTPlayerViewController & YTWatchController capture (for exact 0:00 seek)
+    // -------------------------------------------------------------------------
+    Class playerVCCls = NSClassFromString(@"YTPlayerViewController");
+    if (playerVCCls) {
+        SEL hasNextSel = NSSelectorFromString(@"setHasNextVideo:");
+        Method mHN = class_getInstanceMethod(playerVCCls, hasNextSel);
+        if (mHN && method_getNumberOfArguments(mHN) == 3) {
+            IMP origImp = method_getImplementation(mHN);
+            typedef void (*OrigFn)(id, SEL, BOOL);
+            OrigFn origFn = (OrigFn)origImp;
+            method_setImplementation(mHN, imp_implementationWithBlock(^(id _self, BOOL hasNext) {
+                if (gPlayerViewController != _self) {
+                    gPlayerViewController = _self;
+                    [settings recordHookHit:@"YTPlayerViewController.captured"];
+                }
+                origFn(_self, hasNextSel, hasNext);
+            }));
+            [settings logHook:@"Hooked -[YTPlayerViewController setHasNextVideo:] (player capture)"];
+        }
+    }
+
     Class watchCtrlCls = NSClassFromString(@"YTWatchController");
     if (watchCtrlCls) {
         SEL initWatchSel = NSSelectorFromString(@"initWithAccountID:watchTransition:flowController:delegate:parentResponder:");
@@ -1193,7 +1330,98 @@ static void rs_install_youtube_hooks(void) {
     }
 
     // -------------------------------------------------------------------------
-    // 3. YTQueueController & YTPlaylistPanelActionCoordinator (Read-Only Panel Index)
+    // 4. Native Playlist Header Counter Sync (Replaces YouTube's sliding-window "201/2472" with real "#X/N"!)
+    // -------------------------------------------------------------------------
+    Class panelViewCls = NSClassFromString(@"YTPlaylistPanelView");
+    if (panelViewCls) {
+        // setTitle:author:currentIndex:videoCount:videoCountHidden:infiniteList: [v56@0:8@16@24Q32Q40B48B52]
+        SEL setHeaderSel = NSSelectorFromString(@"setTitle:author:currentIndex:videoCount:videoCountHidden:infiniteList:");
+        Method mHdr = class_getInstanceMethod(panelViewCls, setHeaderSel);
+        if (mHdr && method_getNumberOfArguments(mHdr) == 8) {
+            IMP origImp = method_getImplementation(mHdr);
+            typedef void (*OrigFn)(id, SEL, id, id, NSUInteger, NSUInteger, BOOL, BOOL);
+            OrigFn origFn = (OrigFn)origImp;
+            method_setImplementation(mHdr, imp_implementationWithBlock(^(id _self, id title, id author, NSUInteger curIdx, NSUInteger vidCount, BOOL hidden, BOOL inf) {
+                gPlaylistPanelView = _self;
+                [settings recordHookHit:@"YTPlaylistPanelView.setTitleHeader"];
+                if (settings.enabled && gCurrentVideoPos >= 0 && gFullVideoIDs.count > 0) {
+                    NSUInteger realTotal = gFullVideoIDs.count;
+                    NSUInteger realIdx = (NSUInteger)gCurrentVideoPos; // 0-based (YouTube adds +1 for display)
+                    curIdx = realIdx;
+                    vidCount = realTotal;
+                }
+                origFn(_self, setHeaderSel, title, author, curIdx, vidCount, hidden, inf);
+            }));
+            [settings logHook:@"Hooked -[YTPlaylistPanelView setTitle:author:currentIndex:videoCount:...] (real #X/N header)"];
+        }
+
+        // setCurrentIndex: [v24@0:8Q16]
+        SEL setCurSel = NSSelectorFromString(@"setCurrentIndex:");
+        Method mCur = class_getInstanceMethod(panelViewCls, setCurSel);
+        if (mCur && method_getNumberOfArguments(mCur) == 3) {
+            IMP origImp = method_getImplementation(mCur);
+            typedef void (*OrigFn)(id, SEL, NSUInteger);
+            OrigFn origFn = (OrigFn)origImp;
+            method_setImplementation(mCur, imp_implementationWithBlock(^(id _self, NSUInteger curIdx) {
+                gPlaylistPanelView = _self;
+                [settings recordHookHit:@"YTPlaylistPanelView.setCurrentIndex"];
+                if (settings.enabled && gCurrentVideoPos >= 0 && gFullVideoIDs.count > 0) {
+                    curIdx = (NSUInteger)gCurrentVideoPos;
+                }
+                origFn(_self, setCurSel, curIdx);
+            }));
+            [settings logHook:@"Hooked -[YTPlaylistPanelView setCurrentIndex:]"];
+        }
+    }
+
+    // YTPlaylistPanelSectionController setVideoCountText:... [v84@0:8@16B24B28B32B36B40B44B48B52B56q60@68B76B80]
+    Class panelSecCls = NSClassFromString(@"YTPlaylistPanelSectionController");
+    if (panelSecCls) {
+        SEL setVCSel = NSSelectorFromString(@"setVideoCountText:videoCountHidden:shuffleEnabled:shuffleSelected:loopEnabled:loopSelected:saveEnabled:shareEnabled:saveSelected:actionEnabled:loopMode:playlistPanelRenderer:useRendererSaveIcons:headerHidden:");
+        Method mVC = class_getInstanceMethod(panelSecCls, setVCSel);
+        if (mVC && method_getNumberOfArguments(mVC) == 16) {
+            IMP origImp = method_getImplementation(mVC);
+            typedef void (*OrigFn)(id, SEL, id, BOOL, BOOL, BOOL, BOOL, BOOL, BOOL, BOOL, BOOL, BOOL, NSInteger, id, BOOL, BOOL);
+            OrigFn origFn = (OrigFn)origImp;
+            method_setImplementation(mVC, imp_implementationWithBlock(^(id _self, id vcText, BOOL b1, BOOL b2, BOOL b3, BOOL b4, BOOL b5, BOOL b6, BOOL b7, BOOL b8, BOOL b9, NSInteger loopMode, id panelR, BOOL b10, BOOL b11) {
+                [settings recordHookHit:@"YTPlaylistPanelSectionController.setVideoCountText"];
+                if (settings.enabled && gCurrentVideoPos >= 0 && gFullVideoIDs.count > 0 && [vcText isKindOfClass:[NSString class]]) {
+                    vcText = rs_yt_format_real_count_text((NSString *)vcText);
+                }
+                origFn(_self, setVCSel, vcText, b1, b2, b3, b4, b5, b6, b7, b8, b9, loopMode, panelR, b10, b11);
+            }));
+            [settings logHook:@"Hooked -[YTPlaylistPanelSectionController setVideoCountText:...] (real #X/N header)"];
+        }
+    }
+
+    // YTPlaylistPanelController playlistTitleAndCurrentIndex [@16@0:8]
+    Class panelCtrlCls = NSClassFromString(@"YTPlaylistPanelController");
+    if (panelCtrlCls) {
+        for (NSString *gName in @[@"playlistTitleAndCurrentIndex", @"playlistTitleAndCurrentIndexAccessibilityLabel"]) {
+            SEL gSel = NSSelectorFromString(gName);
+            Method mG = class_getInstanceMethod(panelCtrlCls, gSel);
+            if (mG && method_getNumberOfArguments(mG) == 2) {
+                const char *enc = method_getTypeEncoding(mG);
+                if (enc && enc[0] == '@') {
+                    IMP origImp = method_getImplementation(mG);
+                    typedef id (*OrigFn)(id, SEL);
+                    OrigFn origFn = (OrigFn)origImp;
+                    method_setImplementation(mG, imp_implementationWithBlock(^id(id _self) {
+                        id res = origFn(_self, gSel);
+                        if (settings.enabled && gCurrentVideoPos >= 0 && gFullVideoIDs.count > 0 && [res isKindOfClass:[NSString class]]) {
+                            [settings recordHookHit:@"YTPlaylistPanelController.titleAndIndex"];
+                            return rs_yt_format_real_count_text((NSString *)res);
+                        }
+                        return res;
+                    }));
+                    [settings logHook:[NSString stringWithFormat:@"Hooked -[YTPlaylistPanelController %@]", gName]];
+                }
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. YTQueueController, YTPlaylistPanelActionCoordinator & YTQueueShuffleController
     // -------------------------------------------------------------------------
     Class queueCtrlCls = NSClassFromString(@"YTQueueController");
     if (queueCtrlCls) {
@@ -1244,9 +1472,6 @@ static void rs_install_youtube_hooks(void) {
         }
     }
 
-    // -------------------------------------------------------------------------
-    // 4. YTQueueShuffleController: block server-side scrambling
-    // -------------------------------------------------------------------------
     Class shuffleCtrlCls = NSClassFromString(@"YTQueueShuffleController");
     if (shuffleCtrlCls) {
         SEL srvSel = NSSelectorFromString(@"shouldServerShuffle");
@@ -1267,7 +1492,7 @@ static void rs_install_youtube_hooks(void) {
     }
 
     // -------------------------------------------------------------------------
-    // 5. Track Now Playing transitions for Reduce Session Repeats
+    // 6. Track Now Playing transitions for Reduce Session Repeats
     // -------------------------------------------------------------------------
     Class npClass = [MPNowPlayingInfoCenter class];
     SEL setInfoSel = @selector(setNowPlayingInfo:);
@@ -1303,7 +1528,7 @@ static NSString *rs_build_youtube_diagnostics(void) {
     }
 
     NSMutableString *out = [NSMutableString string];
-    [out appendFormat:@"=== RawShuffleYT v1.2.11 (WatchFlowController Random Jump) Diagnostics ===\n"];
+    [out appendFormat:@"=== RawShuffleYT v1.2.12 (0:00 Start + Header Sync) Diagnostics ===\n"];
     [out appendFormat:@"App: %@ (v%@)\n", bid, ver];
     [out appendFormat:@"Enabled: %@ | ReduceRepeats: %@ | Random Jumps: %lu\n",
      s.enabled ? @"YES" : @"NO", s.reduceRepeats ? @"YES" : @"NO", (unsigned long)s.shuffleCount];
@@ -1312,10 +1537,11 @@ static NSString *rs_build_youtube_diagnostics(void) {
      (unsigned long)gPanelVideoIDs.count,
      (long)(gCurrentVideoPos + 1),
      (unsigned long)gHistoryStack.count];
-    [out appendFormat:@"Controllers: Flow=%@ WatchCtrl=%@ GoldenEp=%@ | Auth: Bearer=%@ Key=%@\n\n",
+    [out appendFormat:@"Controllers: Flow=%@ WatchCtrl=%@ PlayerVC=%@ PanelView=%@ | Auth: Bearer=%@ Key=%@\n\n",
      gWatchFlowController ? @"OK" : @"nil",
      gWatchController ? @"OK" : @"nil",
-     gGoldenNextEndpoint ? @"OK" : @"nil",
+     gPlayerViewController ? @"OK" : @"nil",
+     gPlaylistPanelView ? @"OK" : @"nil",
      hasBearer ? @"YES" : @"NO",
      hasKey ? @"YES" : @"NO"];
 
