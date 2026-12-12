@@ -1,6 +1,12 @@
 dist/
 *.zip
+*.ipa
+*.dylib
+*.xcodeproj/
 node_modules/
 companion/com.rawshuffle.companion.chrome.json
 companion/com.rawshuffle.companion.firefox.json
+mobile/ios-app/build-out/
+mobile/ios-app/Payload/
+mobile/ios-tweaks/dist/
 __pycache__/

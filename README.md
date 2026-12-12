@@ -28,7 +28,7 @@ Built-in shuffles on YouTube and Spotify only index a small window of your playl
 | **Microsoft Edge, Brave, Opera, Vivaldi** | Supported | Uses the Chrome Web Store / `dist/chrome` package. |
 | **Firefox for Android** | Supported | Full `m.youtube.com` support with touch-friendly floating bar & playlist search (pairs great with uBlock Origin). |
 | **Edge & Vivaldi (Android)** | Supported | Vivaldi installs straight from Chrome Web Store; Edge uses the Chrome package (`dist/chrome`). |
-| **Safari (iOS, iPadOS & macOS)** | Supported | Built as a Manifest V3 Safari Web Extension (`dist/safari` + automated Xcode/unsigned `.ipa` GitHub Actions workflow). |
+| **Safari (iOS, iPadOS & macOS)** | Supported | Works immediately on iOS Safari via [`userscript/RawShuffle.user.js`](userscript/RawShuffle.user.js) (Userscripts app), inside LiveContainer (`mobile/ios-app/`), or as an MV3 Safari Web Extension (`dist/safari`). |
 
 ### Platforms & Websites
 | Platform / Website | Status | Notes |
@@ -65,6 +65,19 @@ Prefer the **Spotify Desktop app** instead of Spotify Web? Use the dedicated Spi
 | **Manual / No-Marketplace Install** | Use the 1-click Windows `.bat` installer or copy `rawshuffle.js` straight into your Spicetify `Extensions` folder. **[Step-by-step guide →](https://github.com/ZEKEyo/RawShuffle-Spicetify#method-3-manual-install-advanced--no-marketplace)** |
 
 ---
+
+---
+
+## Mobile & iOS Setup (Safari Userscripts, LiveContainer App & `.dylib` Tweaks)
+
+Everything for mobile lives right inside this repository—no separate iOS repos required:
+
+| Option | Platform & Target | Setup | Free Apple ID / 0 SideStore Slots? |
+| :--- | :--- | :--- | :--- |
+| **A. Safari Userscript** *(Easiest for iOS Safari)* | iOS Safari (`m.youtube.com`, `music.youtube.com`) | Install the free **[Userscripts](https://apps.apple.com/us/app/userscripts/id1463298887)** App Store extension, save **[`userscript/RawShuffle.user.js`](https://raw.githubusercontent.com/ZEKEyo/RawShuffle/main/userscript/RawShuffle.user.js)** into its folder, and enable **Userscripts** in *Settings → Apps → Safari → Extensions*. | **Yes** (0 SideStore slots, never expires) |
+| **B. LiveContainer Standalone App** | iOS YouTube & YouTube Music inside **[LiveContainer](https://github.com/LiveContainer/LiveContainer)** | Download **`RawShuffle-LiveContainer.ipa`** from [Releases](https://github.com/ZEKEyo/RawShuffle/releases/latest) (or run **Actions → Build iOS LiveContainer App & Dylibs**) and import into LiveContainer (`+`). Full RawShuffle engine + background audio + PiP with **0 App Extensions**. See [`mobile/ios-app/`](mobile/ios-app/). | **Yes** (0 extra App IDs) |
+| **C. LiveContainer `.dylib` Tweaks** | Native iOS **Spotify** ([EeveeSpotifyReincarnated](https://github.com/SideloadLabs/EeveeSpotifyReincarnated)) & **YouTube** (`YouMod` / `uYouEnhanced`) | Download **`RawShuffleSpotify.dylib`** and **`RawShuffleYT.dylib`** from [Releases](https://github.com/ZEKEyo/RawShuffle/releases/latest) (or run **Actions → Build iOS LiveContainer App & Dylibs**) and assign them via **LiveContainer → Tweaks** (zero CydiaSubstrate dependency). See [`mobile/ios-tweaks/`](mobile/ios-tweaks/). | **Yes** (0 extra App IDs) |
+| **D. Android Mobile Browsers** | Firefox for Android, Vivaldi Android, Edge Android | Install RawShuffle from Chrome Web Store (Vivaldi), Edge Add-ons (Edge), or Firefox Add-ons (Firefox Android) for full `m.youtube.com` support. | N/A (Android) |
 
 ## Easy Setup: Windows Background Hotkeys (`Alt+F5`, `Alt+F6`, `Alt+F7`)
 Want to skip or pause YouTube or Spotify Web while your browser is minimized or while playing a full-screen game?

@@ -1,0 +1,111 @@
+name: Build iOS LiveContainer App & Dylibs
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_ipa:
+        description: "Build standalone RawShuffle-LiveContainer.ipa (WKWebView YouTube/YT Music app)"
+        type: boolean
+        default: true
+      build_dylibs:
+        description: "Build RawShuffleSpotify.dylib & RawShuffleYT.dylib (zero-substrate arm64)"
+        type: boolean
+        default: true
+
+jobs:
+  build-ios-livecontainer:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sync userscript into iOS app bundle
+        if: ${{ inputs.build_ipa }}
+        run: cp userscript/RawShuffle.user.js mobile/ios-app/Resources/RawShuffle.user.js
+
+      - name: Install XcodeGen
+        if: ${{ inputs.build_ipa }}
+        run: brew install xcodegen
+
+      - name: Build Unsigned LiveContainer IPA (0 App Extensions)
+        if: ${{ inputs.build_ipa }}
+        working-directory: mobile/ios-app
+        run: |
+          xcodegen generate
+          xcodebuild \
+            -project RawShuffleApp.xcodeproj \
+            -scheme RawShuffleApp \
+            -configuration Release \
+            -sdk iphoneos \
+            -arch arm64 \
+            -derivedDataPath build-out \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          APP_PATH=$(find build-out/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          echo "Packaging: $APP_PATH"
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r RawShuffle-LiveContainer.ipa Payload
+
+      - name: Upload LiveContainer IPA Artifact
+        if: ${{ inputs.build_ipa }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: RawShuffle-LiveContainer-IPA
+          path: mobile/ios-app/RawShuffle-LiveContainer.ipa
+
+      - name: Compile Zero-Substrate arm64 Dylibs (Spotify & YouTube)
+        if: ${{ inputs.build_dylibs }}
+        working-directory: mobile/ios-tweaks
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          mkdir -p dist
+
+          echo "Building RawShuffleSpotify.dylib..."
+          xcrun --sdk iphoneos clang \
+            -arch arm64 \
+            -isysroot "$SDK" \
+            -miphoneos-version-min=15.0 \
+            -fobjc-arc \
+            -dynamiclib \
+            -install_name @rpath/RawShuffleSpotify.dylib \
+            -framework Foundation \
+            -framework UIKit \
+            -framework Security \
+            -framework MediaPlayer \
+            -O2 \
+            RawShuffleSpotify/RawShuffleSpotify.m \
+            -o dist/RawShuffleSpotify.dylib
+
+          echo "Building RawShuffleYT.dylib..."
+          xcrun --sdk iphoneos clang \
+            -arch arm64 \
+            -isysroot "$SDK" \
+            -miphoneos-version-min=15.0 \
+            -fobjc-arc \
+            -dynamiclib \
+            -install_name @rpath/RawShuffleYT.dylib \
+            -framework Foundation \
+            -framework UIKit \
+            -framework Security \
+            -framework MediaPlayer \
+            -O2 \
+            RawShuffleYT/RawShuffleYT.m \
+            -o dist/RawShuffleYT.dylib
+
+          codesign --force --sign - dist/RawShuffleSpotify.dylib
+          codesign --force --sign - dist/RawShuffleYT.dylib
+
+          echo "=== Linked Libraries Check (must contain ZERO CydiaSubstrate/ElleKit) ==="
+          otool -L dist/RawShuffleSpotify.dylib
+          otool -L dist/RawShuffleYT.dylib
+
+      - name: Upload iOS Dylibs Artifact
+        if: ${{ inputs.build_dylibs }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: RawShuffle-iOS-Dylibs
+          path: |
+            mobile/ios-tweaks/dist/RawShuffleSpotify.dylib
+            mobile/ios-tweaks/dist/RawShuffleYT.dylib

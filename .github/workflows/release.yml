@@ -1,4 +1,4 @@
-name: Build & Release RawShuffle
+name: Build & Release RawShuffle (All Platforms)
 
 on:
   push:
@@ -10,7 +10,8 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  build-extensions:
+    name: Build Browser Extensions & Companion
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,32 +20,129 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Build Chrome, Firefox & Safari packages
+      - name: Build Chrome, Firefox & Safari WebExt packages
         run: npm run build
 
-      - name: Package release ZIPs
+      - name: Package browser, companion & userscript assets
         run: |
-          cd dist/chrome && zip -r ../../rawshuffle-chrome.zip . && cd ../..
-          cd dist/firefox && zip -r ../../rawshuffle-firefox.zip . && cd ../..
-          cd dist/safari && zip -r ../../rawshuffle-safari-webext.zip . && cd ../..
-          cd companion && zip -r ../rawshuffle-windows-companion.zip . && cd ..
+          mkdir -p out-browser
+          (cd dist/chrome && zip -r ../../out-browser/rawshuffle-chrome.zip .)
+          (cd dist/firefox && zip -r ../../out-browser/rawshuffle-firefox.zip .)
+          (cd dist/safari && zip -r ../../out-browser/rawshuffle-safari-webext.zip .)
+          (cd companion && zip -r ../out-browser/rawshuffle-windows-companion.zip .)
+          cp userscript/RawShuffle.user.js out-browser/RawShuffle.user.js
 
-      - name: Upload artifacts
+      - name: Upload browser & userscript artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: rawshuffle-packages
-          path: |
-            rawshuffle-chrome.zip
-            rawshuffle-firefox.zip
-            rawshuffle-safari-webext.zip
-            rawshuffle-windows-companion.zip
+          name: rawshuffle-browser-packages
+          path: out-browser/*
 
-      - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+  build-ios:
+    name: Build iOS LiveContainer App & Dylibs
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sync userscript into iOS app bundle
+        run: cp userscript/RawShuffle.user.js mobile/ios-app/Resources/RawShuffle.user.js
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Build RawShuffle LiveContainer IPA (0 App Extensions)
+        working-directory: mobile/ios-app
+        run: |
+          xcodegen generate
+          xcodebuild \
+            -project RawShuffleApp.xcodeproj \
+            -scheme RawShuffleApp \
+            -configuration Release \
+            -sdk iphoneos \
+            -arch arm64 \
+            -derivedDataPath build-out \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          APP_PATH=$(find build-out/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          echo "Packaging: $APP_PATH"
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r RawShuffle-LiveContainer.ipa Payload
+
+      - name: Compile zero-substrate arm64 LiveContainer Dylibs
+        working-directory: mobile/ios-tweaks
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          mkdir -p dist
+
+          xcrun --sdk iphoneos clang \
+            -arch arm64 \
+            -isysroot "$SDK" \
+            -miphoneos-version-min=15.0 \
+            -fobjc-arc \
+            -dynamiclib \
+            -install_name @rpath/RawShuffleSpotify.dylib \
+            -framework Foundation \
+            -framework UIKit \
+            -framework Security \
+            -framework MediaPlayer \
+            -O2 \
+            RawShuffleSpotify/RawShuffleSpotify.m \
+            -o dist/RawShuffleSpotify.dylib
+
+          xcrun --sdk iphoneos clang \
+            -arch arm64 \
+            -isysroot "$SDK" \
+            -miphoneos-version-min=15.0 \
+            -fobjc-arc \
+            -dynamiclib \
+            -install_name @rpath/RawShuffleYT.dylib \
+            -framework Foundation \
+            -framework UIKit \
+            -framework Security \
+            -framework MediaPlayer \
+            -O2 \
+            RawShuffleYT/RawShuffleYT.m \
+            -o dist/RawShuffleYT.dylib
+
+          codesign --force --sign - dist/RawShuffleSpotify.dylib
+          codesign --force --sign - dist/RawShuffleYT.dylib
+
+          echo "=== Linked Libraries Check (zero CydiaSubstrate/ElleKit) ==="
+          otool -L dist/RawShuffleSpotify.dylib
+          otool -L dist/RawShuffleYT.dylib
+
+      - name: Collect iOS artifacts
+        run: |
+          mkdir -p out-ios
+          cp mobile/ios-app/RawShuffle-LiveContainer.ipa out-ios/
+          cp mobile/ios-tweaks/dist/RawShuffleSpotify.dylib out-ios/
+          cp mobile/ios-tweaks/dist/RawShuffleYT.dylib out-ios/
+
+      - name: Upload iOS LiveContainer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rawshuffle-ios-livecontainer
+          path: out-ios/*
+
+  publish-release:
+    name: Publish Unified GitHub Release
+    runs-on: ubuntu-latest
+    needs: [build-extensions, build-ios]
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify release assets
+        run: ls -lh release-assets
+
+      - name: Create / Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            rawshuffle-chrome.zip
-            rawshuffle-firefox.zip
-            rawshuffle-safari-webext.zip
-            rawshuffle-windows-companion.zip
+          files: release-assets/*
