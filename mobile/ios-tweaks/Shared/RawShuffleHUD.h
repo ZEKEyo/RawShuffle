@@ -125,15 +125,19 @@ NS_ASSUME_NONNULL_BEGIN
             titleText = [NSString stringWithFormat:@"✓ %@", badge];
         }
     }
+    UIFont *pillFont = [UIFont systemFontOfSize:12.0 weight:UIFontWeightSemibold];
+    NSDictionary *attrs = @{
+        NSFontAttributeName: pillFont,
+        NSForegroundColorAttributeName: fgColor
+    };
     if (@available(iOS 15.0, *)) {
         UIButtonConfiguration *cfg = self.pillButton.configuration ?: [UIButtonConfiguration plainButtonConfiguration];
         cfg.contentInsets = NSDirectionalEdgeInsetsMake(6, 12, 6, 12);
-        NSDictionary *attrs = @{
-            NSFontAttributeName: [UIFont systemFontOfSize:12.0 weight:UIFontWeightSemibold],
-            NSForegroundColorAttributeName: fgColor
-        };
+        cfg.titleLineBreakMode = NSLineBreakByClipping;
         cfg.attributedTitle = [[NSAttributedString alloc] initWithString:titleText attributes:attrs];
         self.pillButton.configuration = cfg;
+        [self.pillButton setNeedsUpdateConfiguration];
+        [self.pillButton updateConfiguration];
     } else {
         [self.pillButton setTitle:titleText forState:UIControlStateNormal];
         [self.pillButton setTitleColor:fgColor forState:UIControlStateNormal];
@@ -145,10 +149,11 @@ NS_ASSUME_NONNULL_BEGIN
         self.pillButton.backgroundColor = [UIColor colorWithRed:15/255.0 green:23/255.0 blue:42/255.0 alpha:0.88];
         self.pillButton.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.25].CGColor;
     }
-    [self.pillButton sizeToFit];
+    CGFloat textWidth = ceil([titleText sizeWithAttributes:attrs].width);
+    CGSize fitSize = [self.pillButton sizeThatFits:CGSizeMake(320.0, 34.0)];
     CGRect f = self.pillButton.frame;
     f.size.height = 34.0;
-    f.size.width = MAX(118.0, f.size.width + 8.0);
+    f.size.width = MAX(118.0, MAX(fitSize.width + 8.0, textWidth + 32.0));
     if (self.pillButton.superview) {
         CGFloat maxX = MAX(8.0, self.pillButton.superview.bounds.size.width - f.size.width - 8.0);
         if (f.origin.x > maxX) f.origin.x = maxX;

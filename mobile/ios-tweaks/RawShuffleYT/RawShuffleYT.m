@@ -362,6 +362,186 @@ static NSString *rs_yt_format_real_count_text(NSString * _Nullable origText) {
     return replacement;
 }
 
+
+static CFAbsoluteTime gLastHeaderSweepTimestamp = 0;
+static BOOL gLoggedHeaderLabelOnce = NO;
+
+static NSString * _Nullable rs_yt_replace_ratio_if_playlist_counter(NSString *text, NSUInteger realTotal, NSInteger realPos) {
+    if (!text.length || realPos < 0 || realTotal < 2) return nil;
+    static NSRegularExpression *rx = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        rx = [NSRegularExpression regularExpressionWithPattern:@"(\\d+)\\s*/\\s*(\\d+)" options:0 error:nil];
+    });
+    NSTextCheckingResult *m = [rx firstMatchInString:text options:0 range:NSMakeRange(0, text.length)];
+    if (!m || m.numberOfRanges < 3) return nil;
+
+    NSInteger num = [[text substringWithRange:[m rangeAtIndex:1]] integerValue];
+    NSInteger den = [[text substringWithRange:[m rangeAtIndex:2]] integerValue];
+
+    // Safety guard: only rewrite ratios whose denominator is a playlist-sized count (>= 50 and near realTotal)
+    // so we never touch unrelated counters like "1/5" ads or "2/3" badges!
+    if (den < 50) return nil;
+    if (realTotal > 200) {
+        NSInteger lower = (NSInteger)(realTotal * 0.70);
+        NSInteger upper = (NSInteger)(realTotal * 1.45) + 150;
+        if (den < lower || den > upper) return nil;
+    }
+
+    NSString *targetRatio = [NSString stringWithFormat:@"%ld/%lu", (long)(realPos + 1), (unsigned long)realTotal];
+    if (num == (realPos + 1) && (NSUInteger)den == realTotal) {
+        return nil; // Already accurate!
+    }
+    return [text stringByReplacingCharactersInRange:m.range withString:targetRatio];
+}
+
+static BOOL rs_yt_view_is_inside_playlist_header(UIView *v) {
+    UIView *cur = v;
+    for (int depth = 0; cur && depth < 7; depth++) {
+        NSString *cn = NSStringFromClass([cur class]) ?: @"";
+        if ([cn rangeOfString:@"Playlist" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+            [cn rangeOfString:@"EngagementPanel" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+            [cn rangeOfString:@"PanelHeader" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+            [cn rangeOfString:@"Queue" options:NSCaseInsensitiveSearch].location != NSNotFound) {
+            return YES;
+        }
+        cur = cur.superview;
+    }
+    return NO;
+}
+
+static void rs_yt_update_label_preserving_attrs(UILabel *label, NSString *newStr, NSString *origStr) {
+    if (label.attributedText.length > 0) {
+        NSMutableAttributedString *mut = [label.attributedText mutableCopy];
+        NSRegularExpression *rx = [NSRegularExpression regularExpressionWithPattern:@"\\d+\\s*/\\s*\\d+" options:0 error:nil];
+        NSTextCheckingResult *m = [rx firstMatchInString:mut.string options:0 range:NSMakeRange(0, mut.string.length)];
+        NSRegularExpression *rxNew = [NSRegularExpression regularExpressionWithPattern:@"\\d+/\\d+" options:0 error:nil];
+        NSTextCheckingResult *mNew = [rxNew firstMatchInString:newStr options:0 range:NSMakeRange(0, newStr.length)];
+        if (m && mNew) {
+            NSString *ratioOnly = [newStr substringWithRange:mNew.range];
+            NSDictionary *attrs = [mut attributesAtIndex:m.range.location effectiveRange:NULL];
+            NSAttributedString *rep = [[NSAttributedString alloc] initWithString:ratioOnly attributes:attrs];
+            [mut replaceCharactersInRange:m.range withAttributedString:rep];
+            label.attributedText = mut;
+        } else {
+            label.text = newStr;
+        }
+    } else {
+        label.text = newStr;
+    }
+    [label sizeToFit];
+    [label setNeedsLayout];
+    [label.superview setNeedsLayout];
+
+    if (!gLoggedHeaderLabelOnce) {
+        gLoggedHeaderLabelOnce = YES;
+        rs_yt_note([NSString stringWithFormat:@"HeaderLabelSync: %@ in %@ ('%@' -> '%@')",
+                    NSStringFromClass([label class]),
+                    NSStringFromClass([label.superview class]),
+                    origStr, newStr]);
+    }
+    [[RawShuffleSettings shared] recordHookHit:@"HeaderLabelSync.updated"];
+}
+
+static void rs_yt_walk_views_for_header_counter(UIView *view, NSUInteger realTotal, NSInteger realPos, int depth) {
+    if (!view || view.hidden || view.alpha < 0.01 || depth > 22) return;
+    // Skip our own floating pill
+    if (view == [RawShuffleHUD shared].pillButton) return;
+
+    if ([view isKindOfClass:[UILabel class]]) {
+        UILabel *lbl = (UILabel *)view;
+        NSString *txt = lbl.attributedText.string ?: lbl.text;
+        if (txt.length >= 4 && txt.length <= 120 && [txt containsString:@"/"]) {
+            NSString *updated = rs_yt_replace_ratio_if_playlist_counter(txt, realTotal, realPos);
+            if (updated && (rs_yt_view_is_inside_playlist_header(lbl) || [txt rangeOfString:@"^\\s*\\d+\\s*/\\s*\\d+\\s*$" options:NSRegularExpressionSearch].location != NSNotFound)) {
+                rs_yt_update_label_preserving_attrs(lbl, updated, txt);
+            }
+        }
+    } else {
+        // Also support Texture / Elements ASTextNode backed views (asyncdisplaykit_node)
+        id node = rs_safe_obj_getter(view, @"asyncdisplaykit_node");
+        if (node) {
+            id attrObj = rs_safe_obj_getter(node, @"attributedText");
+            if ([attrObj isKindOfClass:[NSAttributedString class]]) {
+                NSAttributedString *attr = (NSAttributedString *)attrObj;
+                NSString *txt = attr.string;
+                if (txt.length >= 4 && txt.length <= 120 && [txt containsString:@"/"]) {
+                    NSString *updated = rs_yt_replace_ratio_if_playlist_counter(txt, realTotal, realPos);
+                    if (updated && rs_yt_view_is_inside_playlist_header(view)) {
+                        NSMutableAttributedString *mut = [attr mutableCopy];
+                        NSRegularExpression *rx = [NSRegularExpression regularExpressionWithPattern:@"\\d+\\s*/\\s*\\d+" options:0 error:nil];
+                        NSTextCheckingResult *m = [rx firstMatchInString:mut.string options:0 range:NSMakeRange(0, mut.string.length)];
+                        NSRegularExpression *rxNew = [NSRegularExpression regularExpressionWithPattern:@"\\d+/\\d+" options:0 error:nil];
+                        NSTextCheckingResult *mNew = [rxNew firstMatchInString:updated options:0 range:NSMakeRange(0, updated.length)];
+                        if (m && mNew) {
+                            NSString *ratioOnly = [updated substringWithRange:mNew.range];
+                            NSDictionary *attrs = [mut attributesAtIndex:m.range.location effectiveRange:NULL];
+                            [mut replaceCharactersInRange:m.range withAttributedString:[[NSAttributedString alloc] initWithString:ratioOnly attributes:attrs]];
+                            if (rs_safe_obj_setter(node, @"setAttributedText:", @"attributedText", [mut copy])) {
+                                [[RawShuffleSettings shared] recordHookHit:@"HeaderASTextNodeSync.updated"];
+                                if (!gLoggedHeaderLabelOnce) {
+                                    gLoggedHeaderLabelOnce = YES;
+                                    rs_yt_note([NSString stringWithFormat:@"HeaderNodeSync: %@ ('%@' -> '%@')",
+                                                NSStringFromClass([node class]), txt, updated]);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    for (UIView *sub in view.subviews) {
+        rs_yt_walk_views_for_header_counter(sub, realTotal, realPos, depth + 1);
+    }
+}
+
+static void rs_yt_sync_visible_playlist_header_labels(BOOL forceNow) {
+    RawShuffleSettings *settings = [RawShuffleSettings shared];
+    if (!settings.enabled) return;
+
+    NSUInteger realTotal = 0;
+    NSInteger realPos = -1;
+    @synchronized(gStateLock) {
+        realTotal = gFullVideoIDs.count;
+        realPos = gCurrentVideoPos;
+    }
+    if (realPos < 0 || realTotal <= 1) return;
+
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (!forceNow && (now - gLastHeaderSweepTimestamp) < 0.25) return;
+    gLastHeaderSweepTimestamp = now;
+
+    dispatch_block_t sweep = ^{
+        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+            if (scene.activationState != UISceneActivationStateForegroundActive) continue;
+            if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+            UIWindowScene *ws = (UIWindowScene *)scene;
+            for (UIWindow *w in ws.windows) {
+                if (w.hidden || w.alpha < 0.01) continue;
+                rs_yt_walk_views_for_header_counter(w, realTotal, realPos, 0);
+            }
+        }
+    };
+
+    if ([NSThread isMainThread]) {
+        sweep();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), sweep);
+    }
+}
+
+static void rs_yt_schedule_header_sync(void) {
+    rs_yt_sync_visible_playlist_header_labels(YES);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.18 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        rs_yt_sync_visible_playlist_header_labels(YES);
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.65 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        rs_yt_sync_visible_playlist_header_labels(YES);
+    });
+}
+
 // Forward declaration
 static void rs_yt_start_full_playlist_index(NSString *playlistId);
 
@@ -1385,10 +1565,18 @@ static void rs_install_youtube_hooks(void) {
             OrigFn origFn = (OrigFn)origImp;
             method_setImplementation(mVC, imp_implementationWithBlock(^(id _self, id vcText, BOOL b1, BOOL b2, BOOL b3, BOOL b4, BOOL b5, BOOL b6, BOOL b7, BOOL b8, BOOL b9, NSInteger loopMode, id panelR, BOOL b10, BOOL b11) {
                 [settings recordHookHit:@"YTPlaylistPanelSectionController.setVideoCountText"];
-                if (settings.enabled && gCurrentVideoPos >= 0 && gFullVideoIDs.count > 0 && [vcText isKindOfClass:[NSString class]]) {
-                    vcText = rs_yt_format_real_count_text((NSString *)vcText);
+                if (settings.enabled && gCurrentVideoPos >= 0 && gFullVideoIDs.count > 0 && vcText) {
+                    if ([vcText isKindOfClass:[NSString class]]) {
+                        vcText = rs_yt_format_real_count_text((NSString *)vcText);
+                    } else if ([vcText isKindOfClass:[NSAttributedString class]]) {
+                        NSAttributedString *as = (NSAttributedString *)vcText;
+                        NSString *rep = rs_yt_format_real_count_text(as.string);
+                        NSDictionary *attrs = as.length > 0 ? [as attributesAtIndex:0 effectiveRange:NULL] : @{};
+                        vcText = [[NSAttributedString alloc] initWithString:rep attributes:attrs];
+                    }
                 }
                 origFn(_self, setVCSel, vcText, b1, b2, b3, b4, b5, b6, b7, b8, b9, loopMode, panelR, b10, b11);
+                rs_yt_schedule_header_sync();
             }));
             [settings logHook:@"Hooked -[YTPlaylistPanelSectionController setVideoCountText:...] (real #X/N header)"];
         }
@@ -1420,6 +1608,63 @@ static void rs_install_youtube_hooks(void) {
         }
     }
 
+
+    // Hook YTEngagementPanelTitleHeaderView / YTPlaylistPanelHeaderView contextual info setters directly
+    unsigned int hdrClassCount = 0;
+    Class *hdrClasses = objc_copyClassList(&hdrClassCount);
+    if (hdrClasses) {
+        NSArray<NSString *> *hdrSels = @[@"setContextualInfo:", @"setSubtitle:", @"setVideoCountText:"];
+        for (unsigned int i = 0; i < hdrClassCount; i++) {
+            Class cls = hdrClasses[i];
+            const char *cname = class_getName(cls);
+            if (!cname) continue;
+            NSString *cn = [NSString stringWithUTF8String:cname];
+            if (!([cn hasPrefix:@"YT"] &&
+                  ([cn rangeOfString:@"EngagementPanel" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+                   [cn rangeOfString:@"PlaylistPanel" options:NSCaseInsensitiveSearch].location != NSNotFound) &&
+                  [cn rangeOfString:@"Header" options:NSCaseInsensitiveSearch].location != NSNotFound)) {
+                continue;
+            }
+            for (NSString *selName in hdrSels) {
+                SEL sel = NSSelectorFromString(selName);
+                Method mm = class_getInstanceMethod(cls, sel);
+                if (!mm || method_getNumberOfArguments(mm) != 3) continue;
+                const char *enc = method_getTypeEncoding(mm);
+                if (!enc || enc[0] != 'v') continue;
+                char a2[16] = {0};
+                method_getArgumentType(mm, 2, a2, sizeof(a2));
+                if (a2[0] != '@') continue;
+
+                IMP origImp = method_getImplementation(mm);
+                typedef void (*OrigFn)(id, SEL, id);
+                OrigFn origFn = (OrigFn)origImp;
+                NSString *hitTag = [NSString stringWithFormat:@"HeaderHook.%@.%@", cn, selName];
+                method_setImplementation(mm, imp_implementationWithBlock(^(id _self, id val) {
+                    if (settings.enabled && gCurrentVideoPos >= 0 && gFullVideoIDs.count > 0 && val) {
+                        if ([val isKindOfClass:[NSString class]]) {
+                            NSString *rep = rs_yt_replace_ratio_if_playlist_counter((NSString *)val, gFullVideoIDs.count, gCurrentVideoPos);
+                            if (rep) {
+                                val = rep;
+                                [settings recordHookHit:hitTag];
+                            }
+                        } else if ([val isKindOfClass:[NSAttributedString class]]) {
+                            NSAttributedString *as = (NSAttributedString *)val;
+                            NSString *rep = rs_yt_replace_ratio_if_playlist_counter(as.string, gFullVideoIDs.count, gCurrentVideoPos);
+                            if (rep) {
+                                NSDictionary *attrs = as.length > 0 ? [as attributesAtIndex:0 effectiveRange:NULL] : @{};
+                                val = [[NSAttributedString alloc] initWithString:rep attributes:attrs];
+                                [settings recordHookHit:hitTag];
+                            }
+                        }
+                    }
+                    origFn(_self, sel, val);
+                }));
+                [settings logHook:[NSString stringWithFormat:@"Hooked -[%@ %@]", cn, selName]];
+            }
+        }
+        free(hdrClasses);
+    }
+
     // -------------------------------------------------------------------------
     // 5. YTQueueController, YTPlaylistPanelActionCoordinator & YTQueueShuffleController
     // -------------------------------------------------------------------------
@@ -1436,6 +1681,7 @@ static void rs_install_youtube_hooks(void) {
                 [settings recordHookHit:@"YTQueueController.loadPlaylistPanel"];
                 rs_yt_observe_playlist_panel(panel, @"loadPlaylistPanel");
                 origFn(_self, loadPanelSel, panel);
+                rs_yt_schedule_header_sync();
             }));
             [settings logHook:@"Hooked -[YTQueueController loadPlaylistPanel:] (read-only + full 2500+ index)"];
         }
@@ -1528,7 +1774,7 @@ static NSString *rs_build_youtube_diagnostics(void) {
     }
 
     NSMutableString *out = [NSMutableString string];
-    [out appendFormat:@"=== RawShuffleYT v1.2.12 (0:00 Start + Header Sync) Diagnostics ===\n"];
+    [out appendFormat:@"=== RawShuffleYT v1.2.13 (0:00 Start + Engagement Header Sync) Diagnostics ===\n"];
     [out appendFormat:@"App: %@ (v%@)\n", bid, ver];
     [out appendFormat:@"Enabled: %@ | ReduceRepeats: %@ | Random Jumps: %lu\n",
      s.enabled ? @"YES" : @"NO", s.reduceRepeats ? @"YES" : @"NO", (unsigned long)s.shuffleCount];
@@ -1597,6 +1843,9 @@ static void RawShuffleYTInit(void) {
             };
             [hud installWithAppTag:@"YouTube" diagnosticsBuilder:^NSString *{
                 return rs_build_youtube_diagnostics();
+            }];
+            [NSTimer scheduledTimerWithTimeInterval:0.8 repeats:YES block:^(__unused NSTimer *t) {
+                rs_yt_sync_visible_playlist_header_labels(NO);
             }];
         });
     }
