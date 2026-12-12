@@ -1310,6 +1310,19 @@
     }
   }
 
+  function syncBarPlayPauseIcon() {
+    const btn = document.querySelector("#rawshuffle-bar .rs-playpause");
+    if (!btn) return;
+    const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
+    const playing = Boolean(video && !video.paused && !video.ended);
+    const nextSym = playing ? "⏸" : "▶";
+    if (btn.textContent !== nextSym) {
+      btn.textContent = nextSym;
+      btn.title = playing ? "Pause" : "Play";
+      btn.setAttribute("aria-label", playing ? "Pause" : "Play");
+    }
+  }
+
   function togglePlayPause() {
     const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
     if (!video) return;
@@ -1320,6 +1333,7 @@
       window.__rsUserPaused = true;
       video.pause();
     }
+    syncBarPlayPauseIcon();
     syncNativeNowPlaying();
   }
 
@@ -1332,37 +1346,60 @@
     return all.find((v) => v.classList.contains("html5-main-video")) || all[0];
   }
 
-  function enterPiPOnVideo(video) {
+  function isVideoInPiP(video) {
+    if (!video) return false;
+    return (
+      video.webkitPresentationMode === "picture-in-picture" ||
+      document.pictureInPictureElement === video
+    );
+  }
+
+  /**
+   * mode: "enter" (idempotent — NEVER closes an already-open PiP!), "exit", or "toggle"
+   */
+  function setPiPMode(video, mode = "toggle") {
     if (!video) return false;
     try {
       video.removeAttribute("disablepictureinpicture");
       try { video.disablePictureInPicture = false; } catch (_) {}
       video.playsInline = true;
 
+      const currentlyInPiP = isVideoInPiP(video);
+      if (mode === "enter" && currentlyInPiP) {
+        return true; // Already in PiP — leave it untouched!
+      }
+      if (mode === "exit" && !currentlyInPiP) {
+        return true;
+      }
+      const wantEnter = mode === "enter" ? true : mode === "exit" ? false : !currentlyInPiP;
+
       if (typeof video.webkitSetPresentationMode === "function") {
         const supportsPiP =
           typeof video.webkitSupportsPresentationMode !== "function" ||
           video.webkitSupportsPresentationMode("picture-in-picture");
         if (supportsPiP) {
-          const isInPiP = video.webkitPresentationMode === "picture-in-picture";
-          if (!isInPiP && video.paused) {
+          if (wantEnter && video.paused) {
             video.play().catch(() => {});
           }
-          video.webkitSetPresentationMode(isInPiP ? "inline" : "picture-in-picture");
+          video.webkitSetPresentationMode(wantEnter ? "picture-in-picture" : "inline");
           return true;
         }
       }
-      if (document.pictureInPictureElement) {
+      if (!wantEnter && document.pictureInPictureElement) {
         document.exitPictureInPicture().catch(() => {});
         return true;
       }
-      if (typeof video.requestPictureInPicture === "function") {
+      if (wantEnter && typeof video.requestPictureInPicture === "function") {
         if (video.paused) video.play().catch(() => {});
         video.requestPictureInPicture().catch(() => {});
         return true;
       }
     } catch (_) {}
     return false;
+  }
+
+  function enterPiPOnVideo(video) {
+    return setPiPMode(video, "enter");
   }
 
   function togglePictureInPicture() {
@@ -1424,7 +1461,7 @@
       }
     }
 
-    if (enterPiPOnVideo(video)) return true;
+    if (setPiPMode(video, "toggle")) return true;
     showToast("Tap Play on the video first, then tap Miniplayer.");
     return false;
   }
@@ -1605,13 +1642,18 @@
       ensureUnmuted();
       if (video) {
         if (video.paused) {
+          try {
+            window.postMessage({ type: "RAWSHUFFLE_FORCE_PLAY" }, window.location.origin);
+          } catch (_) {}
           video.play().catch((err) => {
-            if (err?.name === "NotAllowedError" && !showedBlockedHint) {
+            const playBtn = document.querySelector(
+              '.ytp-play-button, .ytp-large-play-button, ytmusic-player-bar #play-pause-button, button[aria-label="Play video"], .player-controls-middle button[aria-label*="Play" i]'
+            );
+            if (playBtn && video.paused) {
+              try { playBtn.click(); } catch (_) {}
+            } else if (err?.name === "NotAllowedError" && !showedBlockedHint) {
               showedBlockedHint = true;
               showToast("Browser paused autoplay — press Play once (future skips will autoplay automatically).");
-            } else {
-              const playBtn = document.querySelector(".ytp-play-button, ytmusic-player-bar #play-pause-button");
-              if (playBtn && video.paused) playBtn.click();
             }
           });
         }
@@ -1697,21 +1739,37 @@
       true
     );
 
+    video.addEventListener("ended", () => {
+      syncBarPlayPauseIcon();
+    });
+
     video.addEventListener("play", () => {
       window.__rsUserPaused = false;
       if (settings.enabled && Date.now() - lastNavCompletedAt < 8000) {
         ensureUnmuted();
       }
+      syncBarPlayPauseIcon();
       syncNativeNowPlaying();
     });
 
     video.addEventListener("loadeddata", () => {
       if (settings.enabled && Date.now() - lastNavCompletedAt < 8000) {
         ensureUnmuted();
+        if (video.paused && !window.__rsUserPaused) {
+          video.play().catch(() => {});
+        }
+      }
+    });
+
+    video.addEventListener("canplay", () => {
+      if (settings.enabled && Date.now() - lastNavCompletedAt < 8000 && video.paused && !window.__rsUserPaused) {
+        ensureUnmuted();
+        video.play().catch(() => {});
       }
     });
 
     video.addEventListener("pause", () => {
+      syncBarPlayPauseIcon();
       syncNativeNowPlaying();
     });
 
@@ -1725,31 +1783,68 @@
     });
   }
 
+  function matchControlInEventPath(e, kind) {
+    const path = typeof e.composedPath === "function" ? e.composedPath() : [e.target];
+    // Never hijack taps inside our own RawShuffle bar/modals
+    for (const node of path) {
+      if (node && node.id && (node.id === "rawshuffle-bar" || node.id === "rawshuffle-search-backdrop" || node.id === "rawshuffle-settings-backdrop")) {
+        return false;
+      }
+    }
+
+    const inYtmControls = path.some((n) => {
+      const tag = n?.tagName?.toLowerCase?.() || "";
+      return tag === "ytmusic-player-bar" || tag === "ytmusic-player-controls" || tag === "ytmusic-player";
+    });
+
+    for (const node of path) {
+      if (!node || node.nodeType !== 1) continue;
+      const cls = node.classList;
+      const aria = (node.getAttribute?.("aria-label") || "").toLowerCase();
+      const title = (node.getAttribute?.("title") || "").toLowerCase();
+
+      if (kind === "next") {
+        if (cls?.contains("ytp-next-button") || cls?.contains("next-button")) return true;
+        if (aria === "next video" || aria === "next song" || aria === "next" || title === "next song" || title === "next") {
+          if (inYtmControls || node.closest?.(".player-controls-middle, .ytp-left-controls, ytmusic-player-bar, ytmusic-player-controls")) {
+            return true;
+          }
+        }
+      } else if (kind === "prev") {
+        if (cls?.contains("ytp-prev-button") || cls?.contains("previous-button")) return true;
+        if (aria === "previous video" || aria === "previous song" || aria === "previous" || title === "previous song" || title === "previous") {
+          if (inYtmControls || node.closest?.(".player-controls-middle, .ytp-left-controls, ytmusic-player-bar, ytmusic-player-controls")) {
+            return true;
+          }
+        }
+      } else if (kind === "pause") {
+        if (cls?.contains("ytp-play-button") || node.id === "play-pause-button" || aria.includes("pause")) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   function interceptYouTubePlayerButtons() {
-    document.addEventListener(
+    window.addEventListener(
       "click",
       (e) => {
-        // Track deliberate user pause clicks for iOS background-resume accuracy
-        if (e.target.closest?.('.ytp-play-button, ytmusic-player-bar #play-pause-button, button[aria-label*="Pause" i]')) {
+        if (matchControlInEventPath(e, "pause")) {
           const v = document.querySelector("video.html5-main-video") || document.querySelector("video");
           if (v && !v.paused) window.__rsUserPaused = true;
         }
 
         if (!settings.enabled || !getPlaylistIdFromUrl()) return;
-        const nextBtn = e.target.closest?.(
-          '.ytp-next-button, ytmusic-player-bar .next-button, ytmusic-player-bar button[aria-label="Next"], button[aria-label="Next video"], .player-controls-middle button[aria-label*="Next" i]'
-        );
-        if (nextBtn) {
+
+        if (matchControlInEventPath(e, "next")) {
           e.preventDefault();
           e.stopPropagation();
           e.stopImmediatePropagation();
           playNextRandomTrack();
           return;
         }
-        const prevBtn = e.target.closest?.(
-          '.ytp-prev-button, ytmusic-player-bar .previous-button, ytmusic-player-bar button[aria-label="Previous"], button[aria-label="Previous video"], .player-controls-middle button[aria-label*="Previous" i]'
-        );
-        if (prevBtn) {
+        if (matchControlInEventPath(e, "prev")) {
           e.preventDefault();
           e.stopPropagation();
           e.stopImmediatePropagation();
@@ -2179,12 +2274,20 @@
         prevBtn.title = "Previous Shuffled Song";
         prevBtn.textContent = "⏮";
 
+        const curVidEl = document.querySelector("video.html5-main-video") || document.querySelector("video");
+        const isPlayingNow = Boolean(curVidEl && !curVidEl.paused && !curVidEl.ended);
+        const playPauseBtn = document.createElement("button");
+        playPauseBtn.className = "rs-icon-btn rs-playpause";
+        playPauseBtn.title = isPlayingNow ? "Pause" : "Play";
+        playPauseBtn.textContent = isPlayingNow ? "⏸" : "▶";
+
         const nextBtn = document.createElement("button");
         nextBtn.className = "rs-icon-btn rs-next";
         nextBtn.title = "Next Random Song";
         nextBtn.textContent = "⏭";
 
         controlsDiv.appendChild(prevBtn);
+        controlsDiv.appendChild(playPauseBtn);
         controlsDiv.appendChild(nextBtn);
 
         if (!compact) {
@@ -2218,6 +2321,10 @@
     bar.querySelector(".rs-prev")?.addEventListener("click", (e) => {
       e.stopPropagation();
       playPrevShuffledTrack();
+    });
+    bar.querySelector(".rs-playpause")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      togglePlayPause();
     });
     bar.querySelector(".rs-next")?.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -2350,9 +2457,11 @@
         } else {
           syncManualTrackToHistory();
           attachVideoListeners();
+          enforceAutoplayIfFlagged();
           renderUI();
         }
       }
+      syncBarPlayPauseIcon();
     }, 500);
 
     setInterval(() => {

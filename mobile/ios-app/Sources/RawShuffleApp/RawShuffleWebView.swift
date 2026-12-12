@@ -120,7 +120,7 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            // Single gentle resume check if iOS paused the HTML5 video on background transition
+            // Gentle resume check ONLY if not already cleanly running in Picture-in-Picture
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
                 self?.evalJS("window.__rawshuffleMobileControl?.resumeIfSystemPaused();")
             }

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "RawShuffle \u2014 True Random Playlist Shuffle",
   "short_name": "RawShuffle",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "description": "True unbiased random shuffle for YouTube (desktop & mobile) and Spotify Web playlists of any size.",
   "permissions": [
     "storage",

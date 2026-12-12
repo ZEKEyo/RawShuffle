@@ -1,5 +1,5 @@
 // RawShuffleYT.m — Deep Native CSPRNG Queue Shuffle Tweak for YouTube iOS (v21.45.4 / YouMod / LiveContainer)
-// Zero CydiaSubstrate dependency — pure ObjC runtime swizzling on YTQueueShuffleController & YTQueueItemsController.
+// Zero CydiaSubstrate dependency — pure ObjC runtime swizzling on YTQueueItemsController, YTQueueShuffleController & YTQueueController.
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <MediaPlayer/MediaPlayer.h>
@@ -32,6 +32,22 @@ static NSArray *rs_yt_get_unshuffled_items(id itemsController) {
     if (![itemsController respondsToSelector:sel]) return nil;
     id res = ((id (*)(id, SEL))objc_msgSend)(itemsController, sel);
     return [res isKindOfClass:[NSArray class]] ? (NSArray *)res : nil;
+}
+
+static NSArray *rs_yt_shuffle_items_array(NSArray *items, BOOL pinFirst) {
+    if (![items isKindOfClass:[NSArray class]] || items.count <= 1) return items;
+    RawShuffleSettings *settings = [RawShuffleSettings shared];
+    id firstObj = pinFirst ? items.firstObject : nil;
+    NSArray *shuffled = nil;
+    if (settings.reduceRepeats) {
+        shuffled = rs_weighted_shuffle_array(items, firstObj, settings.sessionPlayCounts, ^NSString *(id item) {
+            return rs_yt_item_key(item);
+        });
+    } else {
+        shuffled = rs_csprng_shuffle_array(items, firstObj);
+    }
+    settings.shuffleCount++;
+    return shuffled;
 }
 
 static void rs_yt_clear_perm(id shuffleController, id itemsController) {
@@ -75,32 +91,30 @@ static void rs_install_youtube_hooks(void) {
 
     Class shuffleCtrlCls = NSClassFromString(@"YTQueueShuffleController");
     Class itemsCtrlCls = NSClassFromString(@"YTQueueItemsController");
+    Class queueCtrlCls = NSClassFromString(@"YTQueueController");
+    Class panelCoordCls = NSClassFromString(@"YTPlaylistPanelActionCoordinator");
 
     // -------------------------------------------------------------------------
-    // 1. YTQueueShuffleController: capture itemsController, force local CSPRNG shuffle,
-    //    and override index mapping bijections (unshuffled <-> shuffled)
+    // 1. YTQueueShuffleController (local + server shuffle + toggle button)
     // -------------------------------------------------------------------------
     if (shuffleCtrlCls) {
-        // 1a. initWithQueueItemsController: [@24@0:8@16]
         SEL initSel = NSSelectorFromString(@"initWithQueueItemsController:");
         Method mInit = class_getInstanceMethod(shuffleCtrlCls, initSel);
         if (mInit && method_getNumberOfArguments(mInit) == 3) {
             IMP origImp = method_getImplementation(mInit);
             typedef id (*OrigFn)(id, SEL, id);
             OrigFn origFn = (OrigFn)origImp;
-            IMP newImp = imp_implementationWithBlock(^id(id _self, id itemsCtrl) {
+            method_setImplementation(mInit, imp_implementationWithBlock(^id(id _self, id itemsCtrl) {
                 id obj = origFn(_self, initSel, itemsCtrl);
                 if (obj && itemsCtrl) {
                     objc_setAssociatedObject(obj, kRSItemsControllerKey, itemsCtrl, OBJC_ASSOCIATION_ASSIGN);
                     [settings recordHookHit:@"YTQueueShuffleController.init"];
                 }
                 return obj;
-            });
-            method_setImplementation(mInit, newImp);
+            }));
             [settings logHook:@"Hooked -[YTQueueShuffleController initWithQueueItemsController:]"];
         }
 
-        // 1b. shouldServerShuffle [B16@0:8] -> Force client-side shuffle so YouTube's server cannot override with biased subset
         SEL srvSel = NSSelectorFromString(@"shouldServerShuffle");
         Method mSrv = class_getInstanceMethod(shuffleCtrlCls, srvSel);
         if (mSrv && method_getNumberOfArguments(mSrv) == 2) {
@@ -109,24 +123,66 @@ static void rs_install_youtube_hooks(void) {
                 IMP origImp = method_getImplementation(mSrv);
                 typedef BOOL (*OrigFn)(id, SEL);
                 OrigFn origFn = (OrigFn)origImp;
-                IMP newImp = imp_implementationWithBlock(^BOOL(id _self) {
+                method_setImplementation(mSrv, imp_implementationWithBlock(^BOOL(id _self) {
                     [settings recordHookHit:@"YTQueueShuffleController.shouldServerShuffle"];
                     if (settings.enabled) return NO;
                     return origFn(_self, srvSel);
-                });
-                method_setImplementation(mSrv, newImp);
-                [settings logHook:@"Hooked -[YTQueueShuffleController shouldServerShuffle] (forces local CSPRNG)"];
+                }));
+                [settings logHook:@"Hooked -[YTQueueShuffleController shouldServerShuffle]"];
             }
         }
 
-        // 1c. setShuffleMode:forceApply:nowPlayingIndex:nowPlayingVideoID:completion: [v52@0:8Q16B24Q28@36@?44]
+        // loadShuffleModeFromToggleButtonRenderer: [B24@0:8@16]
+        SEL loadModeSel = NSSelectorFromString(@"loadShuffleModeFromToggleButtonRenderer:");
+        Method mLoadMode = class_getInstanceMethod(shuffleCtrlCls, loadModeSel);
+        if (mLoadMode && method_getNumberOfArguments(mLoadMode) == 3) {
+            IMP origImp = method_getImplementation(mLoadMode);
+            typedef BOOL (*OrigFn)(id, SEL, id);
+            OrigFn origFn = (OrigFn)origImp;
+            method_setImplementation(mLoadMode, imp_implementationWithBlock(^BOOL(id _self, id renderer) {
+                BOOL res = origFn(_self, loadModeSel, renderer);
+                [settings recordHookHit:@"YTQueueShuffleController.loadShuffleMode"];
+                id itemsCtrl = objc_getAssociatedObject(_self, kRSItemsControllerKey);
+                if (settings.enabled && res && itemsCtrl) {
+                    rs_yt_install_permutation(_self, itemsCtrl, 1, 0);
+                }
+                return res;
+            }));
+            [settings logHook:@"Hooked -[YTQueueShuffleController loadShuffleModeFromToggleButtonRenderer:]"];
+        }
+
+        // serverShuffleWithShuffleMode:nowPlayingIndex:nowPlayingVideoID:completion: [v48@0:8Q16Q24@32@?40]
+        SEL srvShufSel = NSSelectorFromString(@"serverShuffleWithShuffleMode:nowPlayingIndex:nowPlayingVideoID:completion:");
+        Method mSrvShuf = class_getInstanceMethod(shuffleCtrlCls, srvShufSel);
+        if (mSrvShuf && method_getNumberOfArguments(mSrvShuf) == 6) {
+            IMP origImp = method_getImplementation(mSrvShuf);
+            typedef void (*OrigFn)(id, SEL, NSUInteger, NSUInteger, id, id);
+            OrigFn origFn = (OrigFn)origImp;
+            method_setImplementation(mSrvShuf, imp_implementationWithBlock(^(id _self, NSUInteger mode, NSUInteger npIdx, id vid, id completion) {
+                [settings recordHookHit:@"YTQueueShuffleController.serverShuffle"];
+                id itemsCtrl = objc_getAssociatedObject(_self, kRSItemsControllerKey);
+                if (settings.enabled && mode != 0 && itemsCtrl) {
+                    rs_yt_install_permutation(_self, itemsCtrl, mode, npIdx);
+                    SEL setLocalSel = NSSelectorFromString(@"setShuffleMode:forceApply:nowPlayingIndex:nowPlayingVideoID:completion:");
+                    if ([_self respondsToSelector:setLocalSel]) {
+                        ((void (*)(id, SEL, NSUInteger, BOOL, NSUInteger, id, id))objc_msgSend)(
+                            _self, setLocalSel, mode, YES, npIdx, vid, completion
+                        );
+                        return;
+                    }
+                }
+                origFn(_self, srvShufSel, mode, npIdx, vid, completion);
+            }));
+            [settings logHook:@"Hooked -[YTQueueShuffleController serverShuffleWithShuffleMode:...]"];
+        }
+
         SEL setModeSel = NSSelectorFromString(@"setShuffleMode:forceApply:nowPlayingIndex:nowPlayingVideoID:completion:");
         Method mSetMode = class_getInstanceMethod(shuffleCtrlCls, setModeSel);
         if (mSetMode && method_getNumberOfArguments(mSetMode) == 7) {
             IMP origImp = method_getImplementation(mSetMode);
             typedef void (*OrigFn)(id, SEL, NSUInteger, BOOL, NSUInteger, id, id);
             OrigFn origFn = (OrigFn)origImp;
-            IMP newImp = imp_implementationWithBlock(^(id _self, NSUInteger mode, BOOL forceApply, NSUInteger nowPlayingIdx, id videoID, id completion) {
+            method_setImplementation(mSetMode, imp_implementationWithBlock(^(id _self, NSUInteger mode, BOOL forceApply, NSUInteger nowPlayingIdx, id videoID, id completion) {
                 [settings recordHookHit:@"YTQueueShuffleController.setShuffleMode"];
                 id itemsCtrl = objc_getAssociatedObject(_self, kRSItemsControllerKey);
                 if (settings.enabled && mode != 0 && itemsCtrl) {
@@ -135,7 +191,6 @@ static void rs_install_youtube_hooks(void) {
                     rs_yt_clear_perm(_self, itemsCtrl);
                 }
                 origFn(_self, setModeSel, mode, forceApply, nowPlayingIdx, videoID, completion);
-                // Re-sync after origFn in case origFn rebuilt items
                 if (settings.enabled && mode != 0 && itemsCtrl) {
                     NSDictionary *perm = objc_getAssociatedObject(_self, kRSPermutationKey);
                     NSArray *unshuffled = rs_yt_get_unshuffled_items(itemsCtrl);
@@ -144,19 +199,17 @@ static void rs_install_youtube_hooks(void) {
                         rs_yt_install_permutation(_self, itemsCtrl, mode, nowPlayingIdx);
                     }
                 }
-            });
-            method_setImplementation(mSetMode, newImp);
-            [settings logHook:@"Hooked -[YTQueueShuffleController setShuffleMode:forceApply:nowPlayingIndex:nowPlayingVideoID:completion:]"];
+            }));
+            [settings logHook:@"Hooked -[YTQueueShuffleController setShuffleMode:...]"];
         }
 
-        // 1d. unshuffledIndexForQueueItemAppearingAtIndex: [Q24@0:8Q16]
         SEL u2iSel = NSSelectorFromString(@"unshuffledIndexForQueueItemAppearingAtIndex:");
         Method mU2I = class_getInstanceMethod(shuffleCtrlCls, u2iSel);
         if (mU2I && method_getNumberOfArguments(mU2I) == 3) {
             IMP origImp = method_getImplementation(mU2I);
             typedef NSUInteger (*OrigFn)(id, SEL, NSUInteger);
             OrigFn origFn = (OrigFn)origImp;
-            IMP newImp = imp_implementationWithBlock(^NSUInteger(id _self, NSUInteger shuffledIdx) {
+            method_setImplementation(mU2I, imp_implementationWithBlock(^NSUInteger(id _self, NSUInteger shuffledIdx) {
                 if (settings.enabled) {
                     NSDictionary *perm = objc_getAssociatedObject(_self, kRSPermutationKey);
                     NSArray<NSNumber *> *s2u = perm[@"s2u"];
@@ -170,19 +223,17 @@ static void rs_install_youtube_hooks(void) {
                     }
                 }
                 return origFn(_self, u2iSel, shuffledIdx);
-            });
-            method_setImplementation(mU2I, newImp);
+            }));
             [settings logHook:@"Hooked -[YTQueueShuffleController unshuffledIndexForQueueItemAppearingAtIndex:]"];
         }
 
-        // 1e. shuffledIndexForQueueItemAtUnshuffledIndex: [Q24@0:8Q16]
         SEL i2sSel = NSSelectorFromString(@"shuffledIndexForQueueItemAtUnshuffledIndex:");
         Method mI2S = class_getInstanceMethod(shuffleCtrlCls, i2sSel);
         if (mI2S && method_getNumberOfArguments(mI2S) == 3) {
             IMP origImp = method_getImplementation(mI2S);
             typedef NSUInteger (*OrigFn)(id, SEL, NSUInteger);
             OrigFn origFn = (OrigFn)origImp;
-            IMP newImp = imp_implementationWithBlock(^NSUInteger(id _self, NSUInteger unshuffledIdx) {
+            method_setImplementation(mI2S, imp_implementationWithBlock(^NSUInteger(id _self, NSUInteger unshuffledIdx) {
                 if (settings.enabled) {
                     NSDictionary *perm = objc_getAssociatedObject(_self, kRSPermutationKey);
                     NSArray<NSNumber *> *u2s = perm[@"u2s"];
@@ -196,12 +247,10 @@ static void rs_install_youtube_hooks(void) {
                     }
                 }
                 return origFn(_self, i2sSel, unshuffledIdx);
-            });
-            method_setImplementation(mI2S, newImp);
+            }));
             [settings logHook:@"Hooked -[YTQueueShuffleController shuffledIndexForQueueItemAtUnshuffledIndex:]"];
         }
 
-        // 1f. Invalidate permutation safely on queue clear / insert / remove / move
         SEL clearSel = NSSelectorFromString(@"queueItemsDidClear");
         Method mClear = class_getInstanceMethod(shuffleCtrlCls, clearSel);
         if (mClear && method_getNumberOfArguments(mClear) == 2) {
@@ -214,42 +263,64 @@ static void rs_install_youtube_hooks(void) {
             }));
             [settings logHook:@"Hooked -[YTQueueShuffleController queueItemsDidClear]"];
         }
-
-        for (NSString *mutName in @[@"queueItemInsertedAtIndex:", @"queueItemRemovedAtIndex:"]) {
-            SEL mSel = NSSelectorFromString(mutName);
-            Method mm = class_getInstanceMethod(shuffleCtrlCls, mSel);
-            if (mm && method_getNumberOfArguments(mm) == 3) {
-                IMP origImp = method_getImplementation(mm);
-                typedef void (*OrigFn)(id, SEL, NSUInteger);
-                OrigFn origFn = (OrigFn)origImp;
-                method_setImplementation(mm, imp_implementationWithBlock(^(id _self, NSUInteger idx) {
-                    origFn(_self, mSel, idx);
-                    id itemsCtrl = objc_getAssociatedObject(_self, kRSItemsControllerKey);
-                    NSNumber *modeNum = objc_getAssociatedObject(_self, kRSActiveShuffleModeKey);
-                    if (settings.enabled && modeNum.unsignedIntegerValue != 0 && itemsCtrl) {
-                        rs_yt_install_permutation(_self, itemsCtrl, modeNum.unsignedIntegerValue, 0);
-                    } else {
-                        rs_yt_clear_perm(_self, itemsCtrl);
-                    }
-                }));
-                [settings logHook:[NSString stringWithFormat:@"Hooked -[YTQueueShuffleController %@]", mutName]];
-            }
-        }
     }
 
     // -------------------------------------------------------------------------
-    // 2. YTQueueItemsController: keep queueItems consistent with our CSPRNG permutation
-    //    and automatically mix newly appended continuation items (100+ song playlists!)
+    // 2. YTQueueItemsController: directly CSPRNG-shuffle queue creation & continuation batches
+    //    when RawShuffle is enabled (works even when YouTube starts playback without setShuffleMode:!)
     // -------------------------------------------------------------------------
     if (itemsCtrlCls) {
+        SEL initOmitSel = NSSelectorFromString(@"initWithQueueItems:omitUnplayableItems:");
+        Method mInitOmit = class_getInstanceMethod(itemsCtrlCls, initOmitSel);
+        if (mInitOmit && method_getNumberOfArguments(mInitOmit) == 4) {
+            IMP origImp = method_getImplementation(mInitOmit);
+            typedef id (*OrigFn)(id, SEL, id, BOOL);
+            OrigFn origFn = (OrigFn)origImp;
+            method_setImplementation(mInitOmit, imp_implementationWithBlock(^id(id _self, id itemsObj, BOOL omit) {
+                [settings recordHookHit:@"YTQueueItemsController.initWithQueueItemsOmit"];
+                if (settings.enabled && [itemsObj isKindOfClass:[NSArray class]] && [(NSArray *)itemsObj count] > 1) {
+                    itemsObj = rs_yt_shuffle_items_array((NSArray *)itemsObj, YES);
+                }
+                return origFn(_self, initOmitSel, itemsObj, omit);
+            }));
+            [settings logHook:@"Hooked -[YTQueueItemsController initWithQueueItems:omitUnplayableItems:]"];
+        }
+
+        SEL initSimpleSel = NSSelectorFromString(@"initWithQueueItems:");
+        Method mInitSimple = class_getInstanceMethod(itemsCtrlCls, initSimpleSel);
+        if (mInitSimple && method_getNumberOfArguments(mInitSimple) == 3) {
+            IMP origImp = method_getImplementation(mInitSimple);
+            typedef id (*OrigFn)(id, SEL, id);
+            OrigFn origFn = (OrigFn)origImp;
+            method_setImplementation(mInitSimple, imp_implementationWithBlock(^id(id _self, id itemsObj) {
+                [settings recordHookHit:@"YTQueueItemsController.initWithQueueItems"];
+                if (settings.enabled && [itemsObj isKindOfClass:[NSArray class]] && [(NSArray *)itemsObj count] > 1) {
+                    itemsObj = rs_yt_shuffle_items_array((NSArray *)itemsObj, YES);
+                }
+                return origFn(_self, initSimpleSel, itemsObj);
+            }));
+            [settings logHook:@"Hooked -[YTQueueItemsController initWithQueueItems:]"];
+        }
+
+        SEL appSel = NSSelectorFromString(@"appendQueueItems:");
+        Method mApp = class_getInstanceMethod(itemsCtrlCls, appSel);
+        if (mApp && method_getNumberOfArguments(mApp) == 3) {
+            IMP origImp = method_getImplementation(mApp);
+            typedef void (*OrigFn)(id, SEL, id);
+            OrigFn origFn = (OrigFn)origImp;
+            method_setImplementation(mApp, imp_implementationWithBlock(^(id _self, id newItems) {
+                [settings recordHookHit:@"YTQueueItemsController.appendQueueItems"];
+                if (settings.enabled && [newItems isKindOfClass:[NSArray class]] && [(NSArray *)newItems count] > 1) {
+                    newItems = rs_yt_shuffle_items_array((NSArray *)newItems, NO);
+                }
+                origFn(_self, appSel, newItems);
+            }));
+            [settings logHook:@"Hooked -[YTQueueItemsController appendQueueItems:]"];
+        }
+
         SEL qItemsSel = NSSelectorFromString(@"queueItems");
         if (rs_swizzle_array_getter(itemsCtrlCls, qItemsSel, ^NSArray *(id target, NSArray *origArray) {
             if (!settings.enabled || origArray.count <= 1) return origArray;
-            SEL modeSel = NSSelectorFromString(@"shuffleMode");
-            if ([target respondsToSelector:modeSel]) {
-                NSUInteger mode = ((NSUInteger (*)(id, SEL))objc_msgSend)(target, modeSel);
-                if (mode == 0) return origArray;
-            }
             NSDictionary *perm = objc_getAssociatedObject(target, kRSPermutationKey);
             NSArray<NSNumber *> *s2u = perm[@"s2u"];
             NSArray *unshuffled = rs_yt_get_unshuffled_items(target);
@@ -257,9 +328,7 @@ static void rs_install_youtube_hooks(void) {
                 NSMutableArray *mapped = [NSMutableArray arrayWithCapacity:s2u.count];
                 for (NSNumber *uNum in s2u) {
                     NSUInteger uIdx = uNum.unsignedIntegerValue;
-                    if (uIdx < unshuffled.count) {
-                        [mapped addObject:unshuffled[uIdx]];
-                    }
+                    if (uIdx < unshuffled.count) [mapped addObject:unshuffled[uIdx]];
                 }
                 if (mapped.count == unshuffled.count) {
                     [settings recordHookHit:@"YTQueueItemsController.queueItems"];
@@ -270,31 +339,70 @@ static void rs_install_youtube_hooks(void) {
         })) {
             [settings logHook:@"Hooked -[YTQueueItemsController queueItems]"];
         }
+    }
 
-        SEL appSel = NSSelectorFromString(@"appendQueueItems:");
-        Method mApp = class_getInstanceMethod(itemsCtrlCls, appSel);
-        if (mApp && method_getNumberOfArguments(mApp) == 3) {
-            IMP origImp = method_getImplementation(mApp);
+    // -------------------------------------------------------------------------
+    // 3. YTQueueController & YTPlaylistPanelActionCoordinator instrumentation
+    //    (captures exact playback queue & shuffle button lifecycle in YouTube v21.45.4)
+    // -------------------------------------------------------------------------
+    if (queueCtrlCls) {
+        SEL loadPanelSel = NSSelectorFromString(@"loadPlaylistPanel:");
+        Method mLP = class_getInstanceMethod(queueCtrlCls, loadPanelSel);
+        if (mLP && method_getNumberOfArguments(mLP) == 3) {
+            IMP origImp = method_getImplementation(mLP);
             typedef void (*OrigFn)(id, SEL, id);
             OrigFn origFn = (OrigFn)origImp;
-            method_setImplementation(mApp, imp_implementationWithBlock(^(id _self, id newItems) {
-                origFn(_self, appSel, newItems);
-                if (!settings.enabled) return;
-                SEL modeSel = NSSelectorFromString(@"shuffleMode");
-                if ([_self respondsToSelector:modeSel]) {
-                    NSUInteger mode = ((NSUInteger (*)(id, SEL))objc_msgSend)(_self, modeSel);
-                    if (mode != 0) {
-                        [settings recordHookHit:@"YTQueueItemsController.appendQueueItems"];
-                        rs_yt_install_permutation(nil, _self, mode, 0);
-                    }
-                }
+            method_setImplementation(mLP, imp_implementationWithBlock(^(id _self, id panel) {
+                [settings recordHookHit:@"YTQueueController.loadPlaylistPanel"];
+                origFn(_self, loadPanelSel, panel);
             }));
-            [settings logHook:@"Hooked -[YTQueueItemsController appendQueueItems:]"];
+            [settings logHook:@"Hooked -[YTQueueController loadPlaylistPanel:]"];
+        }
+
+        SEL autoTrSel = NSSelectorFromString(@"autoplayTransitionForIndex:");
+        Method mAT = class_getInstanceMethod(queueCtrlCls, autoTrSel);
+        if (mAT && method_getNumberOfArguments(mAT) == 3) {
+            IMP origImp = method_getImplementation(mAT);
+            typedef id (*OrigFn)(id, SEL, NSUInteger);
+            OrigFn origFn = (OrigFn)origImp;
+            method_setImplementation(mAT, imp_implementationWithBlock(^id(id _self, NSUInteger idx) {
+                [settings recordHookHit:@"YTQueueController.autoplayTransitionForIndex"];
+                return origFn(_self, autoTrSel, idx);
+            }));
+            [settings logHook:@"Hooked -[YTQueueController autoplayTransitionForIndex:]"];
+        }
+
+        SEL repSel = NSSelectorFromString(@"replaceItemsStartingAtIndexPath:withItemsFromWatchNextResponse:");
+        Method mRep = class_getInstanceMethod(queueCtrlCls, repSel);
+        if (mRep && method_getNumberOfArguments(mRep) == 4) {
+            IMP origImp = method_getImplementation(mRep);
+            typedef void (*OrigFn)(id, SEL, id, id);
+            OrigFn origFn = (OrigFn)origImp;
+            method_setImplementation(mRep, imp_implementationWithBlock(^(id _self, id ip, id resp) {
+                [settings recordHookHit:@"YTQueueController.replaceItemsFromWatchNext"];
+                origFn(_self, repSel, ip, resp);
+            }));
+            [settings logHook:@"Hooked -[YTQueueController replaceItemsStartingAtIndexPath:...]"];
+        }
+    }
+
+    if (panelCoordCls) {
+        SEL tapShufSel = NSSelectorFromString(@"didTapShuffleButtonFromView:");
+        Method mTap = class_getInstanceMethod(panelCoordCls, tapShufSel);
+        if (mTap && method_getNumberOfArguments(mTap) == 3) {
+            IMP origImp = method_getImplementation(mTap);
+            typedef void (*OrigFn)(id, SEL, id);
+            OrigFn origFn = (OrigFn)origImp;
+            method_setImplementation(mTap, imp_implementationWithBlock(^(id _self, id view) {
+                [settings recordHookHit:@"YTPlaylistPanelActionCoordinator.didTapShuffleButton"];
+                origFn(_self, tapShufSel, view);
+            }));
+            [settings logHook:@"Hooked -[YTPlaylistPanelActionCoordinator didTapShuffleButtonFromView:]"];
         }
     }
 
     // -------------------------------------------------------------------------
-    // 3. Track Now Playing transitions for Reduce Session Repeats
+    // 4. Track Now Playing transitions for Reduce Session Repeats
     // -------------------------------------------------------------------------
     Class npClass = [MPNowPlayingInfoCenter class];
     SEL setInfoSel = @selector(setNowPlayingInfo:);
@@ -325,7 +433,7 @@ static NSString *rs_build_youtube_diagnostics(void) {
     NSString *bid = NSBundle.mainBundle.bundleIdentifier ?: @"?";
 
     NSMutableString *out = [NSMutableString string];
-    [out appendFormat:@"=== RawShuffleYT v1.2.5 Diagnostics ===\n"];
+    [out appendFormat:@"=== RawShuffleYT v1.2.6 Diagnostics ===\n"];
     [out appendFormat:@"App: %@ (v%@)\n", bid, ver];
     [out appendFormat:@"Enabled: %@ | ReduceRepeats: %@ | Shuffles: %lu\n\n",
      s.enabled ? @"YES" : @"NO", s.reduceRepeats ? @"YES" : @"NO", (unsigned long)s.shuffleCount];

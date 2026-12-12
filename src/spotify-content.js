@@ -1074,9 +1074,36 @@
     document.querySelector('button[data-testid="control-button-skip-back"]')?.click();
   }
 
+  let observedPlayPauseEl = null;
+  let playPauseObserver = null;
+
+  function syncSpotifyPlayPauseIcon() {
+    const rsBtn = document.querySelector("#rawshuffle-bar .rs-playpause");
+    const natBtn = document.querySelector('button[data-testid="control-button-playpause"]');
+
+    if (natBtn && natBtn !== observedPlayPauseEl) {
+      if (playPauseObserver) {
+        try { playPauseObserver.disconnect(); } catch (_) {}
+      }
+      observedPlayPauseEl = natBtn;
+      playPauseObserver = new MutationObserver(() => syncSpotifyPlayPauseIcon());
+      playPauseObserver.observe(natBtn, { attributes: true, attributeFilter: ["aria-label"] });
+    }
+
+    if (!rsBtn || !natBtn) return;
+    const isPlaying = (natBtn.getAttribute("aria-label") || "").toLowerCase().includes("pause");
+    const nextSym = isPlaying ? "⏸" : "▶";
+    if (rsBtn.textContent !== nextSym) {
+      rsBtn.textContent = nextSym;
+      rsBtn.title = isPlaying ? "Pause" : "Play";
+      rsBtn.setAttribute("aria-label", isPlaying ? "Pause" : "Play");
+    }
+  }
+
   function togglePlayPause() {
     const btn = document.querySelector('button[data-testid="control-button-playpause"]');
     if (btn) btn.click();
+    setTimeout(syncSpotifyPlayPauseIcon, 120);
   }
 
   async function toggleRawShuffle() {
@@ -1378,12 +1405,22 @@
       prevBtn.title = "Previous Shuffled Song";
       prevBtn.textContent = "⏮";
 
+      const spNativePP = document.querySelector('button[data-testid="control-button-playpause"]');
+      const spPlaying = Boolean(
+        spNativePP && (spNativePP.getAttribute("aria-label") || "").toLowerCase().includes("pause")
+      );
+      const playPauseBtn = document.createElement("button");
+      playPauseBtn.className = "rs-icon-btn rs-playpause";
+      playPauseBtn.title = spPlaying ? "Pause" : "Play";
+      playPauseBtn.textContent = spPlaying ? "⏸" : "▶";
+
       const nextBtn = document.createElement("button");
       nextBtn.className = "rs-icon-btn rs-next";
       nextBtn.title = "Next Random Song";
       nextBtn.textContent = "⏭";
 
       controlsDiv.appendChild(prevBtn);
+      controlsDiv.appendChild(playPauseBtn);
       controlsDiv.appendChild(nextBtn);
     }
 
@@ -1414,6 +1451,11 @@
       e.stopPropagation();
       playPrevShuffledTrack();
     });
+    bar.querySelector(".rs-playpause")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      togglePlayPause();
+    });
+    syncSpotifyPlayPauseIcon();
     bar.querySelector(".rs-next")?.addEventListener("click", (e) => {
       e.stopPropagation();
       playNextRandomTrack();
@@ -1709,6 +1751,7 @@
         handleUrlChange();
       }
       tickPlaybackMonitor();
+      syncSpotifyPlayPauseIcon();
     }, 500);
   }
 

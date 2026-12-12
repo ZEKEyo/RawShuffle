@@ -278,6 +278,48 @@ static void rs_install_spotify_hooks(void) {
             }));
             [settings logHook:@"Hooked -[ESPContextPlayerClientImpl setQueue:onResponse:]"];
         }
+
+        // Also hook Orbit play:onResponse:, preparePlay:onResponse:, and skipNext:onResponse:
+        for (NSString *selStr in @[@"play:onResponse:", @"preparePlay:onResponse:", @"skipNext:onResponse:"]) {
+            SEL pSel = NSSelectorFromString(selStr);
+            Method mP = class_getInstanceMethod(espClientCls, pSel);
+            if (mP && method_getNumberOfArguments(mP) == 4) {
+                IMP origImp = method_getImplementation(mP);
+                typedef id (*OrigFn)(id, SEL, id, id);
+                OrigFn origFn = (OrigFn)origImp;
+                NSString *hitName = [NSString stringWithFormat:@"ESPContextPlayerClient.%@", selStr];
+                method_setImplementation(mP, imp_implementationWithBlock(^id(id _self, id req, id respBlock) {
+                    [settings recordHookHit:hitName];
+                    if (settings.enabled && gSpotifyShuffleActive && req &&
+                        ([selStr hasPrefix:@"play:"] || [selStr hasPrefix:@"preparePlay:"])) {
+                        SEL ctxSel = NSSelectorFromString(@"context");
+                        if ([req respondsToSelector:ctxSel]) {
+                            id ctx = ((id (*)(id, SEL))objc_msgSend)(req, ctxSel);
+                            SEL pagesSel = NSSelectorFromString(@"pagesArray");
+                            if (ctx && [ctx respondsToSelector:pagesSel]) {
+                                id pages = ((id (*)(id, SEL))objc_msgSend)(ctx, pagesSel);
+                                if ([pages isKindOfClass:[NSArray class]]) {
+                                    for (id page in (NSArray *)pages) {
+                                        SEL trSel = NSSelectorFromString(@"tracksArray");
+                                        SEL setTrSel = NSSelectorFromString(@"setTracksArray:");
+                                        if ([page respondsToSelector:trSel] && [page respondsToSelector:setTrSel]) {
+                                            id trs = ((id (*)(id, SEL))objc_msgSend)(page, trSel);
+                                            if ([trs isKindOfClass:[NSArray class]] && [(NSArray *)trs count] > 1) {
+                                                NSArray *shuf = rs_spotify_shuffle_preserving_manual((NSArray *)trs);
+                                                ((void (*)(id, SEL, id))objc_msgSend)(page, setTrSel, [shuf mutableCopy]);
+                                                [settings recordHookHit:@"ESPContextPlayerClient.play.shuffledPages"];
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    return origFn(_self, pSel, req, respBlock);
+                }));
+                [settings logHook:[NSString stringWithFormat:@"Hooked -[ESPContextPlayerClientImpl %@]", selStr]];
+            }
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -321,7 +363,7 @@ static NSString *rs_build_spotify_diagnostics(void) {
     );
 
     NSMutableString *out = [NSMutableString string];
-    [out appendFormat:@"=== RawShuffleSpotify v1.2.5 Diagnostics ===\n"];
+    [out appendFormat:@"=== RawShuffleSpotify v1.2.6 Diagnostics ===\n"];
     [out appendFormat:@"App: %@ (v%@)\n", bid, ver];
     [out appendFormat:@"Enabled: %@ | ReduceRepeats: %@ | BlockSmartShuffle: %@ | Shuffles: %lu\n\n",
      s.enabled ? @"YES" : @"NO",
