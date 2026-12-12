@@ -35,7 +35,7 @@ Built-in shuffles on YouTube and Spotify only index a small window of your playl
 | Platform / Website | Status | Notes |
 | :--- | :--- | :--- |
 | **YouTube (`youtube.com` & `m.youtube.com`)** | Supported | Full `1..N` playlist indexing on both desktop and mobile web (Public, Unlisted, and Private), instant skipping, PiP miniplayer support, and autoplay. |
-| **YouTube Music (`music.youtube.com`)** | Supported | True-random shuffling, instant playlist search, and hotkey controls. |
+| **YouTube Music (`music.youtube.com`)** | Supported | Full `1..N` playlist indexing (Public, Unlisted, Private & Liked Music), movable floating bar with live `#X / Y` counter, native Next/Prev/MediaSession hijacking, and video Miniplayer (PiP). |
 | **Spotify Web (`open.spotify.com`)** | Supported | Opt-in inside the popup (requests `open.spotify.com` permission only when turned on). Supports playlists, Liked Songs, albums, Miniplayer, and a movable/hideable bar. |
 | **Spotify Desktop App (Spicetify)** | Supported | Available on **Spicetify Marketplace** and **[ZEKEyo/RawShuffle-Spicetify](https://github.com/ZEKEyo/RawShuffle-Spicetify)** (works with Official Spotify + Spicetify, or all-in-one ad-free Windows setup via LibreSpot). |
 | **SoundCloud & More** | Planned | Additional streaming platforms will be added based on community demand. |
@@ -48,7 +48,8 @@ Built-in shuffles on YouTube and Spotify only index a small window of your playl
 - **Instant Playlist Search (`🔍`):** Search every loaded song in memory by title, artist, YouTube channel/uploader, album, or `#trackNumber` (`↑`/`↓`/`Enter`/`Esc`) without triggering site shortcuts while typing.
 - **Picture-in-Picture & Miniplayer Support:** Hooks the browser Media Session API and Spotify's floating Document Picture-in-Picture Miniplayer so Next/Previous buttons always follow RawShuffle.
 - **Full Manual-Pick History:** Clicking any song manually inserts it into your shuffle history so **Previous** and **Next** step cleanly through both random skips and manual song picks.
-- **Movable & Hideable Floating Bar (Spotify Web):** Drag the `⋮⋮` handle anywhere on screen (double-click to reset) or click `—` to hide the bar while RawShuffle keeps running in the background.
+- **Movable & Collapsible Floating Bar + Live Play/Pause (`⏮ ⏸ ⏭`):** Every RawShuffle bar includes a live-synced Play/Pause toggle between Previous and Next. Always draggable (`⋮⋮`) and collapsible (`—`) on YouTube Music, Spotify Web, and mobile (plus optional floating mode on desktop YouTube).
+- **Auto-Skip Blocking Popups:** Automatically confirms YouTube content warnings (*"I understand and wish to proceed"*) and *"Continue watching?" / "Are you still listening?"* prompts so hands-free playback never stalls.
 - **Exclusive Hotkey Platform Toggle:** Switch hotkeys between **YouTube** and **Spotify** inside the popup so having both playlists open at once never skips or pauses the wrong tab.
 - **Auto-Disable Native Shuffle & Smart Shuffle (ON by default, optional):** Automatically turns off YouTube's and Spotify's built-in shuffle buttons so they can't hijack your queue.
 - **Reduce Session Repeats (OFF by default, optional):** Pure uniform randomness by default, or flip ON to make tracks already heard this session much less likely to repeat.
@@ -69,14 +70,23 @@ Prefer the **Spotify Desktop app** instead of Spotify Web? Use the dedicated Spi
 
 ## Mobile & iOS Setup (Safari Userscripts, LiveContainer App & `.dylib` Tweaks)
 
-Everything for mobile lives right inside this repository—no separate iOS repos required:
+Everything for mobile lives right inside this repository—and every GitHub Release automatically builds and attaches all **8 platform assets** (`rawshuffle-chrome.zip`, `rawshuffle-firefox.zip`, `rawshuffle-safari-webext.zip`, `rawshuffle-windows-companion.zip`, `RawShuffle.user.js`, `RawShuffle-LiveContainer.ipa`, `RawShuffleSpotify.dylib`, and `RawShuffleYT.dylib`):
 
-| Option | Platform & Target | Setup | Free Apple ID / 0 SideStore Slots? |
+| Option | Platform & Target | Setup & Highlights | Free Apple ID / 0 SideStore Slots? |
 | :--- | :--- | :--- | :--- |
-| **A. Safari Userscript** *(Easiest for iOS Safari)* | iOS Safari (`m.youtube.com`, `music.youtube.com`) | Install the free **[Userscripts](https://apps.apple.com/us/app/userscripts/id1463298887)** App Store extension, save **[`userscript/RawShuffle.user.js`](https://raw.githubusercontent.com/ZEKEyo/RawShuffle/main/userscript/RawShuffle.user.js)** into its folder, and enable **Userscripts** in *Settings → Apps → Safari → Extensions*. | **Yes** (0 SideStore slots, never expires) |
-| **B. LiveContainer Standalone App** | iOS YouTube & YouTube Music inside **[LiveContainer](https://github.com/LiveContainer/LiveContainer)** | Download **`RawShuffle-LiveContainer.ipa`** from [Releases](https://github.com/ZEKEyo/RawShuffle/releases/latest) (or run **Actions → Build iOS LiveContainer App & Dylibs**) and import into LiveContainer (`+`). Full RawShuffle engine + background audio + PiP with **0 App Extensions**. See [`mobile/ios-app/`](mobile/ios-app/). | **Yes** (0 extra App IDs) |
-| **C. LiveContainer `.dylib` Tweaks** | Native iOS **Spotify** ([EeveeSpotifyReincarnated](https://github.com/SideloadLabs/EeveeSpotifyReincarnated)) & **YouTube** (`YouMod` / `uYouEnhanced`) | Download **`RawShuffleSpotify.dylib`** and **`RawShuffleYT.dylib`** from [Releases](https://github.com/ZEKEyo/RawShuffle/releases/latest) (or run **Actions → Build iOS LiveContainer App & Dylibs**) and assign them via **LiveContainer → Tweaks** (zero CydiaSubstrate dependency). See [`mobile/ios-tweaks/`](mobile/ios-tweaks/). | **Yes** (0 extra App IDs) |
+| **A. Safari Userscript** *(Easiest for iOS Safari)* | iOS Safari (`m.youtube.com`, `music.youtube.com`) | Install the free **[Userscripts](https://apps.apple.com/us/app/userscripts/id1463298887)** App Store extension, save **[`RawShuffle.user.js`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffle.user.js)** into its folder, and enable **Userscripts** in *Settings → Apps → Safari → Extensions*. Includes SPA unmuted autoplay, 1-tap Miniplayer (`⧉`), background visibility guard, and compact movable `⏮ ⏸ ⏭` bar. | **Yes** (0 SideStore slots, never expires) |
+| **B. LiveContainer Standalone App** | iOS YouTube & YouTube Music inside **[LiveContainer](https://github.com/LiveContainer/LiveContainer)** | Download **`RawShuffle-LiveContainer.ipa`** from [Releases](https://github.com/ZEKEyo/RawShuffle/releases/latest) and import into LiveContainer (`+`). Keeps Google Sign-In in-app (blocks official YouTube/Safari redirects), supports 1-swipe Miniplayer (PiP) + background audio, native YT Music Next/Prev + CarPlay/Lock Screen controls, and uses **0 App Extensions**. See [`mobile/ios-app/`](mobile/ios-app/). | **Yes** (0 extra App IDs) |
+| **C. Native iOS `.dylib` Tweaks** *(Zero CydiaSubstrate)* | Native iOS **YouTube** ([YouMod](https://github.com/Tonwalter888/YouMod) / `uYouEnhanced`) & **Spotify** ([EeveeSpotifyReincarnated](https://github.com/SideloadLabs/EeveeSpotifyReincarnated) Unpatched) | Download **`RawShuffleYT.dylib`** and **`RawShuffleSpotify.dylib`** from [Releases](https://github.com/ZEKEyo/RawShuffle/releases/latest), place each in its own folder under `On My iPhone → LiveContainer → Tweaks/`, and assign via **LiveContainer → App Settings → Tweak Folder**. See highlights below & [`mobile/ios-tweaks/`](mobile/ios-tweaks/). | **Yes** (0 extra App IDs) |
 | **D. Android Mobile Browsers** | Edge Android, Vivaldi Android, Firefox for Android | Install RawShuffle from **[Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/rawshuffle-%E2%80%94-true-random-/ifnjccbiadefmpkbdlihamcfdpahbhcm)** (Edge), **[Chrome Web Store](https://chromewebstore.google.com/detail/kpgjodgagibnijgjbedbfpnmddijijdh)** (Vivaldi), or Firefox Add-ons (Firefox Android) for full `m.youtube.com` support. | N/A (Android) |
+
+### Native iOS `.dylib` Highlights (`v1.2.13`)
+* **`RawShuffleYT.dylib` (YouTube iOS `v21.45.4` / YouMod):**
+  * **Order-Preserving Random Jump:** Keeps your playlist in its exact `1..N` order instead of scrambling the Up Next list, jumping directly via YouTube's native `YTWatchFlowController` on Next, Previous, Autoplay, Shuffle tap, or floating-pill quick jump.
+  * **Breaks YouTube's 200-Song Cap:** Indexes your entire `2,500+` playlist in the background (authenticated iOS browse for Private playlists & Liked Videos, plus public/unlisted fallback).
+  * **Clean `0:00` Starts & Synced Header:** Resets playback cleanly to `0:00` on every jump (zero timestamp carryover) and syncs both the draggable **`✓ #X/N`** pill and YouTube's native Engagement Panel header counter past `#200`.
+* **`RawShuffleSpotify.dylib` (Spotify iOS `v9.2.2` / EeveeSpotifyReincarnated Unpatched):**
+  * **Hardware CSPRNG Queue & Orbit Hooks:** Shuffles upcoming playlist tracks across both Spotify's UI queue (`SPTPlayerContextPage` / `SPTPlayerQueueImplementation`) and C++ Orbit engine (`ESPContextPlayerClientImpl`) while preserving manually queued songs at the front.
+  * **Smart Shuffle Blocker & Floating Pill:** Blocks Spotify's Smart Shuffle recommendations (toggleable anytime from the draggable **`✓ RawShuffle`** pill), with optional **Reduce Session Repeats**.
 
 ## Easy Setup: Windows Background Hotkeys (`Alt+F5`, `Alt+F6`, `Alt+F7`)
 Want to skip or pause YouTube or Spotify Web while your browser is minimized or while playing a full-screen game?
