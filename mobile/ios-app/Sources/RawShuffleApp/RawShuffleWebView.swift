@@ -23,11 +23,6 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
     @Published var canGoForward = false
     @Published var isLoading = false
     @Published var currentSite: RawShuffleSite = .youtube
-    @Published var autoPiPOnLeave: Bool {
-        didSet {
-            UserDefaults.standard.set(autoPiPOnLeave, forKey: "RS_AutoPiPOnLeave")
-        }
-    }
 
     let webView: WKWebView
     private var bgObservers: [NSObjectProtocol] = []
@@ -38,8 +33,6 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
         WKNavigationActionPolicy(rawValue: WKNavigationActionPolicy.allow.rawValue + 2) ?? .allow
 
     override init() {
-        self.autoPiPOnLeave = UserDefaults.standard.object(forKey: "RS_AutoPiPOnLeave") as? Bool ?? true
-
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.allowsPictureInPictureMediaPlayback = true
@@ -104,29 +97,20 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
     }
 
     private func wireLifecycle() {
-        let willResign = NotificationCenter.default.addObserver(
-            forName: UIApplication.willResignActiveNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            guard let self = self else { return }
-            if self.autoPiPOnLeave {
-                self.evalJS("window.__rawshuffleMobileControl?.enterPiPIfPlaying();")
-            }
-        }
-
+        // Never run JS in willResignActiveNotification — iOS WebKit requires a direct user tap
+        // to enter PiP, and running JS on resign interferes with the 1-swipe Home gesture when PiP is active.
         let didBg = NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            // Gentle resume check ONLY if not already cleanly running in Picture-in-Picture
+            // Gentle resume check ONLY for audio-only backgrounding (skips if already running in PiP)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
                 self?.evalJS("window.__rawshuffleMobileControl?.resumeIfSystemPaused();")
             }
         }
 
-        bgObservers = [willResign, didBg]
+        bgObservers = [didBg]
     }
 
     private func evalJS(_ code: String) {

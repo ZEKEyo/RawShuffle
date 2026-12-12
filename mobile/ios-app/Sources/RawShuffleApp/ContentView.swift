@@ -52,9 +52,6 @@ struct ContentView: View {
                     Button(action: { model.openSettings() }) {
                         Label("RawShuffle Settings", systemImage: "slider.horizontal.3")
                     }
-                    Toggle(isOn: $model.autoPiPOnLeave) {
-                        Label("Auto-Miniplayer on Leave", systemImage: "pip.swap")
-                    }
                     Button(action: { model.reload() }) {
                         Label("Reload Page", systemImage: "arrow.clockwise")
                     }

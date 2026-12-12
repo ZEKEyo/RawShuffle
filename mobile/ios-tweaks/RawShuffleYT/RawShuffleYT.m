@@ -433,7 +433,7 @@ static NSString *rs_build_youtube_diagnostics(void) {
     NSString *bid = NSBundle.mainBundle.bundleIdentifier ?: @"?";
 
     NSMutableString *out = [NSMutableString string];
-    [out appendFormat:@"=== RawShuffleYT v1.2.6 Diagnostics ===\n"];
+    [out appendFormat:@"=== RawShuffleYT v1.2.7 Diagnostics ===\n"];
     [out appendFormat:@"App: %@ (v%@)\n", bid, ver];
     [out appendFormat:@"Enabled: %@ | ReduceRepeats: %@ | Shuffles: %lu\n\n",
      s.enabled ? @"YES" : @"NO", s.reduceRepeats ? @"YES" : @"NO", (unsigned long)s.shuffleCount];
