@@ -363,7 +363,7 @@ static NSString *rs_build_spotify_diagnostics(void) {
     );
 
     NSMutableString *out = [NSMutableString string];
-    [out appendFormat:@"=== RawShuffleSpotify v1.2.8 Diagnostics ===\n"];
+    [out appendFormat:@"=== RawShuffleSpotify v1.2.9 Diagnostics ===\n"];
     [out appendFormat:@"App: %@ (v%@)\n", bid, ver];
     [out appendFormat:@"Enabled: %@ | ReduceRepeats: %@ | BlockSmartShuffle: %@ | Shuffles: %lu\n\n",
      s.enabled ? @"YES" : @"NO",
