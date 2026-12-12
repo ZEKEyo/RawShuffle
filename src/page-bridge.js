@@ -32,8 +32,17 @@
       if (typeof nativeFn === "function") {
         return nativeFn.call(this, details);
       }
-      const fallbackSelector = action === "nexttrack" ? ".ytp-next-button" : ".ytp-prev-button";
-      document.querySelector(fallbackSelector)?.click();
+      const fallbackSelectors =
+        action === "nexttrack"
+          ? [".ytp-next-button", 'button[aria-label="Next video"]', '.player-controls-middle button[aria-label*="Next" i]']
+          : [".ytp-prev-button", 'button[aria-label="Previous video"]', '.player-controls-middle button[aria-label*="Previous" i]'];
+      for (const sel of fallbackSelectors) {
+        const el = document.querySelector(sel);
+        if (el) {
+          el.click();
+          break;
+        }
+      }
     };
   }
 

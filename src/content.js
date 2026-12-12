@@ -3,6 +3,7 @@
 
   const SESSION_KEY_PREFIX = "rawshuffle_state_v6_";
   const AUTOPLAY_FLAG_KEY = "rawshuffle_force_autoplay";
+  const isMobileYouTube = window.location.hostname === "m.youtube.com";
 
   let settings = {
     enabled: false,
@@ -102,9 +103,74 @@
   // -------------------------------------------------------------------------
   // Full 2,472+ Playlist Indexer (Supports all modern YouTube continuation formats)
   // -------------------------------------------------------------------------
+  function decodeJsSingleQuotedJson(html, quoteIdx) {
+    // Mobile YouTube (m.youtube.com) frequently embeds ytInitialData as a single-quoted
+    // hex-escaped string literal: var ytInitialData = '\x7b\x22...\x7d';
+    let out = "";
+    let i = quoteIdx + 1;
+    while (i < html.length) {
+      const ch = html[i];
+      if (ch === "'") {
+        try {
+          return JSON.parse(out);
+        } catch {
+          return null;
+        }
+      }
+      if (ch === "\\") {
+        const nxt = html[i + 1];
+        if (nxt === "x" && i + 3 < html.length) {
+          const code = parseInt(html.slice(i + 2, i + 4), 16);
+          if (!Number.isNaN(code)) {
+            out += String.fromCharCode(code);
+            i += 4;
+            continue;
+          }
+        } else if (nxt === "u" && i + 5 < html.length) {
+          const code = parseInt(html.slice(i + 2, i + 6), 16);
+          if (!Number.isNaN(code)) {
+            out += String.fromCharCode(code);
+            i += 6;
+            continue;
+          }
+        } else if (nxt === "'" || nxt === '"' || nxt === "\\") {
+          out += nxt;
+          i += 2;
+          continue;
+        } else if (nxt === "n") {
+          out += "\n";
+          i += 2;
+          continue;
+        } else if (nxt === "r") {
+          out += "\r";
+          i += 2;
+          continue;
+        } else if (nxt === "t") {
+          out += "\t";
+          i += 2;
+          continue;
+        }
+      }
+      out += ch;
+      i++;
+    }
+    return null;
+  }
+
   function extractJsonAfterMarker(html, marker) {
     const idx = html.indexOf(marker);
     if (idx === -1) return null;
+
+    // Skip whitespace after marker
+    let p = idx + marker.length;
+    while (p < html.length && /\s/.test(html[p])) p++;
+
+    // Handle mobile YouTube single-quoted hex-escaped payload
+    if (html[p] === "'") {
+      const parsed = decodeJsSingleQuotedJson(html, p);
+      if (parsed) return parsed;
+    }
+
     let start = html.indexOf("{", idx);
     if (start === -1) return null;
 
@@ -263,8 +329,8 @@
       return;
     }
 
-    // 1. Classic playlistVideoRenderer
-    const r = node.playlistVideoRenderer;
+    // 1. Classic playlistVideoRenderer / playlistPanelVideoRenderer (desktop & mobile)
+    const r = node.playlistVideoRenderer || node.playlistPanelVideoRenderer;
     if (r && r.videoId) {
       const title =
         r.title?.runs?.map((x) => x.text).join("") ||
@@ -382,7 +448,8 @@
     renderUI();
 
     try {
-      const resp = await fetch(`https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`, {
+      const apiOrigin = isMobileYouTube ? "https://m.youtube.com" : "https://www.youtube.com";
+      const resp = await fetch(`${apiOrigin}/playlist?list=${encodeURIComponent(playlistId)}`, {
         credentials: "include"
       });
       if (!resp.ok) throw new Error(`Could not load playlist (${resp.status})`);
@@ -390,16 +457,20 @@
 
       const initialData =
         extractJsonAfterMarker(html, "var ytInitialData =") ||
-        extractJsonAfterMarker(html, 'window["ytInitialData"] =');
+        extractJsonAfterMarker(html, 'window["ytInitialData"] =') ||
+        extractJsonAfterMarker(html, "ytInitialData =");
 
       if (!initialData) throw new Error("Could not read playlist data");
 
       const apiKeyMatch = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
       const clientVerMatch = html.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/);
+      const clientNameIdMatch = html.match(/"INNERTUBE_CONTEXT_CLIENT_NAME":(\d+)/);
       const visitorMatch = html.match(/"VISITOR_DATA":"([^"]+)"/);
 
       const apiKey = apiKeyMatch ? apiKeyMatch[1] : null;
       const clientVersion = clientVerMatch ? clientVerMatch[1] : "2.20261201.00.00";
+      const clientNameId = clientNameIdMatch ? clientNameIdMatch[1] : isMobileYouTube ? "2" : "1";
+      const clientNameStr = clientNameId === "2" ? "MWEB" : "WEB";
       const visitorData = visitorMatch ? visitorMatch[1] : undefined;
 
       const items = [];
@@ -420,7 +491,7 @@
 
         const baseHeaders = {
           "Content-Type": "application/json",
-          "X-YouTube-Client-Name": "1",
+          "X-YouTube-Client-Name": clientNameId,
           "X-YouTube-Client-Version": clientVersion,
           "X-Origin": window.location.origin,
           "X-Goog-AuthUser": "0"
@@ -430,7 +501,7 @@
         const reqBody = JSON.stringify({
           context: {
             client: {
-              clientName: "WEB",
+              clientName: clientNameStr,
               clientVersion,
               ...(visitorData ? { visitorData } : {})
             }
@@ -438,7 +509,7 @@
           continuation: token
         });
 
-        const reqUrl = `https://www.youtube.com/youtubei/v1/browse?key=${encodeURIComponent(apiKey)}`;
+        const reqUrl = `${apiOrigin}/youtubei/v1/browse?key=${encodeURIComponent(apiKey)}`;
         let pageRes = await fetch(reqUrl, {
           method: "POST",
           credentials: "include",
@@ -468,18 +539,30 @@
       }
 
       if (items.length === 0) {
-        const domNodes = document.querySelectorAll("ytd-playlist-panel-video-renderer a#wc-endpoint");
+        const domNodes = document.querySelectorAll(
+          'ytd-playlist-panel-video-renderer a#wc-endpoint, ytm-playlist-panel-video-renderer a[href*="watch?v="], ytm-playlist-video-renderer a[href*="watch?v="]'
+        );
+        const seenDomIds = new Set();
         domNodes.forEach((a) => {
           const v = getVideoIdFromUrl(a.href);
-          if (v) {
+          if (v && !seenDomIds.has(v)) {
+            seenDomIds.add(v);
+            const card = a.closest(
+              "ytd-playlist-panel-video-renderer, ytm-playlist-panel-video-renderer, ytm-playlist-video-renderer"
+            );
             const rawByline =
               a.querySelector("#byline")?.textContent?.trim() ||
-              a.closest("ytd-playlist-panel-video-renderer")?.querySelector("#byline")?.textContent?.trim() ||
+              card?.querySelector("#byline, .compact-media-item-byline, .ytm-badge-and-byline-item-byline")?.textContent?.trim() ||
               "";
+            const rawTitle =
+              a.querySelector("#video-title")?.textContent?.trim() ||
+              card?.querySelector("h4, .compact-media-item-headline, .media-item-headline")?.textContent?.trim() ||
+              a.getAttribute("aria-label") ||
+              "Track";
             items.push({
               videoId: v,
               index: items.length + 1,
-              title: a.querySelector("#video-title")?.textContent?.trim() || "Track",
+              title: rawTitle,
               artist: cleanYouTubeArtistName(rawByline),
               channel: rawByline
             });
@@ -582,7 +665,7 @@
     } catch (_) {}
 
     const prevHref = window.location.href;
-    const fallbackUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(track.videoId)}&list=${encodeURIComponent(currentPlaylistId)}&index=${track.index}`;
+    const fallbackUrl = `${window.location.origin}/watch?v=${encodeURIComponent(track.videoId)}&list=${encodeURIComponent(currentPlaylistId)}&index=${track.index}`;
 
     // Try YouTube's native in-page SPA navigation first via postMessage (works in Firefox & Chrome!)
     injectPageBridge();
@@ -716,7 +799,9 @@
       'ytd-playlist-panel-renderer button[aria-label*="Shuffle"]',
       'ytd-playlist-panel-renderer button[aria-label*="shuffle"]',
       '#playlist-action-menu button[aria-label*="Shuffle"]',
-      'yt-icon-button[aria-label*="Shuffle"] button'
+      'yt-icon-button[aria-label*="Shuffle"] button',
+      'ytm-playlist-panel-renderer button[aria-label*="Shuffle" i]',
+      'ytm-playlist-controls button[aria-label*="Shuffle" i]'
     ];
 
     for (const sel of selectors) {
@@ -774,7 +859,9 @@
       "click",
       (e) => {
         if (!settings.enabled || !getPlaylistIdFromUrl()) return;
-        const nextBtn = e.target.closest?.(".ytp-next-button");
+        const nextBtn = e.target.closest?.(
+          '.ytp-next-button, button[aria-label="Next video"], .player-controls-middle button[aria-label*="Next" i]'
+        );
         if (nextBtn) {
           e.preventDefault();
           e.stopPropagation();
@@ -782,7 +869,9 @@
           playNextRandomTrack();
           return;
         }
-        const prevBtn = e.target.closest?.(".ytp-prev-button");
+        const prevBtn = e.target.closest?.(
+          '.ytp-prev-button, button[aria-label="Previous video"], .player-controls-middle button[aria-label*="Previous" i]'
+        );
         if (prevBtn) {
           e.preventDefault();
           e.stopPropagation();
@@ -912,7 +1001,8 @@
         ? `${formatNumber(total)} tracks`
         : "Loading playlist…";
 
-    bar.className = `${bar.classList.contains("rawshuffle-floating") ? "rawshuffle-floating " : ""}${settings.enabled ? "is-active" : "is-inactive"}`;
+    const mobileCls = isMobileYouTube || window.innerWidth <= 640 ? "rawshuffle-mobile " : "";
+    bar.className = `${bar.classList.contains("rawshuffle-floating") ? "rawshuffle-floating " : ""}${mobileCls}${settings.enabled ? "is-active" : "is-inactive"}`;
 
     let statusLabel = "";
     if (isIndexing) {
@@ -922,7 +1012,7 @@
     } else if (indexError) {
       statusLabel = `Could not load playlist: ${indexError}`;
     } else if (settings.enabled) {
-      statusLabel = `RawShuffle is Active · ${posText}`;
+      statusLabel = isMobileYouTube || window.innerWidth <= 480 ? `RawShuffle · ${posText}` : `RawShuffle is Active · ${posText}`;
     } else {
       statusLabel = `RawShuffle is Off · ${total > 0 ? `${formatNumber(total)} songs ready` : "Click to turn on"}`;
     }

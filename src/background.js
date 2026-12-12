@@ -1,6 +1,6 @@
 const api = typeof browser !== "undefined" ? browser : chrome;
 
-const YT_ORIGINS = ["https://www.youtube.com/*", "https://music.youtube.com/*"];
+const YT_ORIGINS = ["https://www.youtube.com/*", "https://m.youtube.com/*", "https://music.youtube.com/*"];
 const SPOTIFY_ORIGINS = ["https://open.spotify.com/*"];
 const SPOTIFY_SCRIPT_IDS = ["rawshuffle-spotify-bridge", "rawshuffle-spotify-content"];
 
@@ -155,17 +155,21 @@ async function updateTabBadge(tabId, active) {
           128: "icons/icon-128.png"
         };
 
-    await api.action.setIcon({ tabId, path: iconPaths });
-    await api.action.setBadgeText({ tabId, text: active ? "ON" : "" });
+    if (api.action?.setIcon) await api.action.setIcon({ tabId, path: iconPaths });
+    if (api.action?.setBadgeText) await api.action.setBadgeText({ tabId, text: active ? "ON" : "" });
     if (active) {
-      await api.action.setBadgeBackgroundColor({ tabId, color: "#10b981" });
+      if (api.action?.setBadgeBackgroundColor) await api.action.setBadgeBackgroundColor({ tabId, color: "#10b981" });
     }
   } catch (_) {}
 }
 
 function getTabPlatform(urlStr = "") {
   if (urlStr.startsWith("https://open.spotify.com/")) return "spotify";
-  if (urlStr.startsWith("https://www.youtube.com/") || urlStr.startsWith("https://music.youtube.com/")) {
+  if (
+    urlStr.startsWith("https://www.youtube.com/") ||
+    urlStr.startsWith("https://m.youtube.com/") ||
+    urlStr.startsWith("https://music.youtube.com/")
+  ) {
     return "youtube";
   }
   return null;

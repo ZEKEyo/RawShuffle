@@ -19,13 +19,14 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Build Chrome & Firefox packages
+      - name: Build Chrome, Firefox & Safari packages
         run: npm run build
 
       - name: Package release ZIPs
         run: |
           cd dist/chrome && zip -r ../../rawshuffle-chrome.zip . && cd ../..
           cd dist/firefox && zip -r ../../rawshuffle-firefox.zip . && cd ../..
+          cd dist/safari && zip -r ../../rawshuffle-safari-webext.zip . && cd ../..
           cd companion && zip -r ../rawshuffle-windows-companion.zip . && cd ..
 
       - name: Upload artifacts
@@ -35,6 +36,7 @@ jobs:
           path: |
             rawshuffle-chrome.zip
             rawshuffle-firefox.zip
+            rawshuffle-safari-webext.zip
             rawshuffle-windows-companion.zip
 
       - name: Create GitHub Release
@@ -44,4 +46,5 @@ jobs:
           files: |
             rawshuffle-chrome.zip
             rawshuffle-firefox.zip
+            rawshuffle-safari-webext.zip
             rawshuffle-windows-companion.zip

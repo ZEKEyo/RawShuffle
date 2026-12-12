@@ -26,12 +26,14 @@ Built-in shuffles on YouTube and Spotify only index a small window of your playl
 | **Google Chrome** | Supported | Built-in global hotkeys (`Ctrl+Shift+7`–`0`) + optional Windows helper for `Alt+F5`–`F8`. |
 | **Mozilla Firefox** | Supported | Auto-pinned to toolbar; use optional Windows helper for unfocused background hotkeys. |
 | **Microsoft Edge, Brave, Opera, Vivaldi** | Supported | Uses the Chrome Web Store / `dist/chrome` package. |
-| **Safari / Other Browsers** | Planned | On the roadmap for future releases. |
+| **Firefox for Android** | Supported | Full `m.youtube.com` support with touch-friendly floating bar & playlist search (pairs great with uBlock Origin). |
+| **Edge & Vivaldi (Android)** | Supported | Vivaldi installs straight from Chrome Web Store; Edge uses the Chrome package (`dist/chrome`). |
+| **Safari (iOS, iPadOS & macOS)** | Supported | Built as a Manifest V3 Safari Web Extension (`dist/safari` + automated Xcode/unsigned `.ipa` GitHub Actions workflow). |
 
 ### Platforms & Websites
 | Platform / Website | Status | Notes |
 | :--- | :--- | :--- |
-| **YouTube (`youtube.com`)** | Supported | Full `1..N` playlist indexing (Public, Unlisted, and Private), instant SPA skipping, PiP miniplayer support, and autoplay. |
+| **YouTube (`youtube.com` & `m.youtube.com`)** | Supported | Full `1..N` playlist indexing on both desktop and mobile web (Public, Unlisted, and Private), instant skipping, PiP miniplayer support, and autoplay. |
 | **YouTube Music (`music.youtube.com`)** | Supported | True-random shuffling, instant playlist search, and hotkey controls. |
 | **Spotify Web (`open.spotify.com`)** | Supported | Opt-in inside the popup (requests `open.spotify.com` permission only when turned on). Supports playlists, Liked Songs, albums, Miniplayer, and a movable/hideable bar. |
 | **Spotify Desktop App (Spicetify)** | Supported | Available on **Spicetify Marketplace** and **[ZEKEyo/RawShuffle-Spicetify](https://github.com/ZEKEyo/RawShuffle-Spicetify)** (works with Official Spotify + Spicetify, or all-in-one ad-free Windows setup via LibreSpot). |
@@ -111,3 +113,4 @@ Every file in `companion/` is readable plain text:
 Then load the generated folders:
 - **Chrome / Edge / Brave:** `chrome://extensions` → enable **Developer mode** → **Load unpacked** → select `dist/chrome`.
 - **Firefox:** `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on** → select `dist/firefox/manifest.json`.
+- **Safari (iOS / iPadOS / macOS):** Run the **Build Safari iOS IPA & Xcode Project** workflow under GitHub **Actions** (builds an unsigned `.ipa` for SideStore/LiveContainer plus an Xcode project), or upload `rawshuffle-safari-webext.zip` from Releases directly to **App Store Connect → Safari Web Extension Packager**.

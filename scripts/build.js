@@ -18,7 +18,7 @@ function copyRecursive(src, dest) {
   }
 }
 
-for (const target of ["chrome", "firefox"]) {
+for (const target of ["chrome", "firefox", "safari"]) {
   const out = path.join(distDir, target);
   fs.rmSync(out, { recursive: true, force: true });
   copyRecursive(srcDir, out);

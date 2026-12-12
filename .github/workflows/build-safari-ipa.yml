@@ -1,0 +1,76 @@
+name: Build Safari iOS IPA & Xcode Project
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: "Reverse-DNS bundle identifier"
+        required: true
+        default: "com.zekeyo.rawshuffle"
+      app_name:
+        description: "Safari containing app name"
+        required: true
+        default: "RawShuffle"
+
+jobs:
+  build-safari:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build dist/safari
+        run: npm run build
+
+      - name: Generate Xcode Safari Web Extension project
+        run: |
+          mkdir -p safari-build
+          if xcrun --find safari-web-extension-packager >/dev/null 2>&1; then
+            TOOL="safari-web-extension-packager"
+          else
+            TOOL="safari-web-extension-converter"
+          fi
+          echo "Using xcrun $TOOL"
+          xcrun "$TOOL" dist/safari \
+            --project-location safari-build \
+            --app-name "${{ github.event.inputs.app_name || 'RawShuffle' }}" \
+            --bundle-identifier "${{ github.event.inputs.bundle_id || 'com.zekeyo.rawshuffle' }}" \
+            --swift \
+            --no-open \
+            --force
+
+      - name: Build unsigned iOS app bundle
+        run: |
+          PROJ=$(find safari-build -maxdepth 2 -name "*.xcodeproj" | head -n 1)
+          echo "Found Xcode project: $PROJ"
+          SCHEME="${{ github.event.inputs.app_name || 'RawShuffle' }} (iOS)"
+          xcodebuild \
+            -project "$PROJ" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath safari-derived \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package unsigned IPA (for SideStore / LiveContainer / AltStore)
+        run: |
+          APP_PATH=$(find safari-derived/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          echo "Packaging: $APP_PATH"
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r RawShuffle-Safari-iOS-unsigned.ipa Payload
+          zip -r RawShuffle-Safari-Xcode-Project.zip safari-build
+
+      - name: Upload Safari IPA & Xcode Project
+        uses: actions/upload-artifact@v4
+        with:
+          name: rawshuffle-safari-ios
+          path: |
+            RawShuffle-Safari-iOS-unsigned.ipa
+            RawShuffle-Safari-Xcode-Project.zip

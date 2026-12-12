@@ -1,5 +1,6 @@
 const api = typeof browser !== "undefined" ? browser : chrome;
 const isFirefox = typeof browser !== "undefined" && navigator.userAgent.includes("Firefox");
+const isMobileBrowser = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "") || !api.commands;
 const SPOTIFY_ORIGINS = ["https://open.spotify.com/*"];
 
 const CMD_LABELS = {
@@ -40,6 +41,7 @@ const els = {
   btnTargetYoutube: document.getElementById("btn-target-youtube"),
   btnTargetSpotify: document.getElementById("btn-target-spotify"),
   hotkeyTargetHint: document.getElementById("hotkey-target-hint"),
+  cardHotkeys: document.getElementById("card-hotkeys"),
   hotkeysList: document.getElementById("hotkeys-list"),
   btnEditShortcuts: document.getElementById("btn-edit-shortcuts"),
   keybindEditor: document.getElementById("keybind-editor"),
@@ -105,6 +107,10 @@ function keyEventToCombo(e) {
 }
 
 async function renderHotkeys() {
+  if (isMobileBrowser || !api.commands?.getAll) {
+    els.cardHotkeys?.classList.add("hidden");
+    return;
+  }
   const cmds = await api.commands.getAll();
   els.hotkeysList.textContent = "";
   const usingWindowsHelper = Boolean(currentSettings.companionEnabled && currentCompanionConnected);
@@ -130,6 +136,7 @@ async function renderHotkeys() {
 }
 
 async function openKeybindEditor() {
+  if (isMobileBrowser || !api.commands?.getAll) return;
   const usingWindowsHelper = Boolean(currentSettings.companionEnabled && currentCompanionConnected);
   if (!isFirefox && !usingWindowsHelper) {
     api.tabs.create({ url: "chrome://extensions/shortcuts" });

@@ -2,6 +2,7 @@
 
 body {
   width: 348px;
+  max-width: 100vw;
   background: #0f172a;
   color: #f8fafc;
   font-family: "Inter", system-ui, -apple-system, sans-serif;
@@ -326,4 +327,11 @@ input:checked + .slider:before { transform: translateX(16px); }
 .seg-btn:disabled {
   opacity: 0.42;
   cursor: not-allowed;
+}
+
+@media (max-width: 420px) {
+  body {
+    width: 100%;
+    min-width: 280px;
+  }
 }
