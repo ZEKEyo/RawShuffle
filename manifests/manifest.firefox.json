@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "RawShuffle \u2014 True Random Playlist Shuffle",
   "short_name": "RawShuffle",
-  "version": "1.2.0",
-  "description": "True unbiased random shuffle for YouTube (desktop & mobile) and Spotify Web playlists of any size. Full indexing, search, and hotkeys.",
+  "version": "1.2.1",
+  "description": "True unbiased random shuffle for YouTube & Spotify Web playlists of any size. Desktop & mobile indexing, search, and hotkeys.",
   "browser_specific_settings": {
     "gecko": {
       "id": "rawshuffle@zekeyo.github.io",
