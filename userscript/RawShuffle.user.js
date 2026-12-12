@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         RawShuffle — True Random YouTube & YT Music Playlist Shuffle
 // @namespace    https://github.com/ZEKEyo/RawShuffle
-// @version      1.2.4
-// @description  True unbiased CSPRNG random shuffle for YouTube & YouTube Music playlists of any size (1-tap Safari PiP, background visibility guard, auto-unmute, private/Liked lists).
+// @version      1.2.5
+// @description  True unbiased CSPRNG random shuffle for YouTube & YouTube Music playlists of any size (synced UI/comments/lyrics, YT Music video PiP, auto-unmute).
 // @author       Ezekiel Motz (ZEKEyo)
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
@@ -16,7 +16,6 @@
   window.__rawshuffleUserscriptLoaded = true;
 
   // 0. Background Visibility Blocker (runs at document-start before YouTube registers pause listeners)
-  // Stops YouTube / YouTube Music from pausing playback when switching Safari tabs or locking the screen.
   (() => {
     try {
       Object.defineProperty(document, "hidden", { get: () => false, configurable: true });
@@ -116,9 +115,11 @@
 // === RawShuffle Page Bridge ===
 /**
  * RawShuffle Page Bridge (runs in YouTube / YT Music MAIN world at document_start)
- * 1. Triggers native in-page SPA navigation (ytd-app, ytmusic-app, & m.youtube.com loadVideoById) with zero reload.
- * 2. Keeps playback unmuted across iOS Safari & LiveContainer WKWebView transitions via player.unMute() + in-place switching.
- * 3. Suppresses YouTube Music's "Leave site?" beforeunload prompt during intentional RawShuffle skips.
+ * 1. Triggers full native SPA navigation (ytd-app, ytm-app, ytmusic-app) so video, audio,
+ *    title, comments, lyrics, and playlist state ALWAYS stay in sync (never uses player-only
+ *    loadVideoById which leaves comments/title/lyrics stuck on the previous track).
+ * 2. Keeps playback unmuted across iOS Safari & LiveContainer transitions via player.unMute().
+ * 3. Suppresses YouTube Music's "Leave site?" beforeunload prompt during intentional skips.
  * 4. Reports live HTML5 player videoId for YouTube Music & Mobile YouTube.
  * 5. Wraps MediaSession.prototype.setActionHandler so PiP, lock-screen, and media keys follow RawShuffle.
  * 6. Reads live window.ytcfg.data_ for authenticated private playlists, Liked Videos, and YouTube Music.
@@ -179,6 +180,24 @@
     return null;
   }
 
+  function getDisplayedTrackTitle() {
+    try {
+      if (window.location.hostname === "music.youtube.com") {
+        return document.querySelector("ytmusic-player-bar yt-formatted-string.title")?.textContent?.trim() || "";
+      }
+      if (window.location.hostname === "m.youtube.com") {
+        return (
+          document.querySelector("h2.slim-video-information-title, .slim-video-metadata-header h2, ytm-slim-video-metadata-section-renderer h2")?.textContent?.trim() ||
+          document.title ||
+          ""
+        );
+      }
+      return document.querySelector("ytd-watch-metadata h1, #title h1")?.textContent?.trim() || document.title || "";
+    } catch (_) {
+      return "";
+    }
+  }
+
   function forceUnmutePlayer() {
     try {
       const p = getLivePlayer();
@@ -192,14 +211,19 @@
     } catch (_) {}
 
     try {
-      const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
-      if (video) {
+      const videos = document.querySelectorAll("video");
+      videos.forEach((video) => {
         if (video.muted) video.muted = false;
         if (video.volume === 0) video.volume = 1.0;
-      }
+        if (video.hasAttribute("disablepictureinpicture")) {
+          video.removeAttribute("disablepictureinpicture");
+        }
+        try {
+          if (video.disablePictureInPicture) video.disablePictureInPicture = false;
+        } catch (_) {}
+      });
     } catch (_) {}
 
-    // Click mobile/desktop YouTube "Tap to unmute" overlay if visible
     try {
       const unmuteSelectors = [
         "button.ytp-unmute",
@@ -352,32 +376,34 @@
   function notifyNavDone(videoId) {
     forceUnmutePlayer();
     setTimeout(forceUnmutePlayer, 250);
-    setTimeout(forceUnmutePlayer, 700);
+    setTimeout(forceUnmutePlayer, 750);
     reportPlayerState(true);
     try {
       window.postMessage({ type: "RAWSHUFFLE_SPA_NAV_DONE", videoId }, window.location.origin);
     } catch (_) {}
   }
 
-  function tryLoadVideoInPlace(videoId, url, shouldReplaceUrl) {
-    const player = getLivePlayer();
-    if (!player || typeof player.loadVideoById !== "function") return false;
+  function dispatchPolymerNavigate(appEl, endpoint, isMusic) {
     try {
-      forceUnmutePlayer();
-      try {
-        player.loadVideoById({ videoId, startSeconds: 0 });
-      } catch (_) {
-        player.loadVideoById(videoId, 0);
+      if (isMusic && typeof appEl.navigate === "function") {
+        appEl.navigate(endpoint);
+        return true;
       }
-      if (shouldReplaceUrl) {
-        try {
-          window.history.replaceState(window.history.state, "", url);
-        } catch (_) {}
+    } catch (_) {}
+    try {
+      if (typeof appEl.fire === "function") {
+        appEl.fire("yt-navigate", { endpoint });
+        return true;
       }
-      try {
-        if (typeof player.unMute === "function") player.unMute();
-        if (typeof player.playVideo === "function") player.playVideo();
-      } catch (_) {}
+    } catch (_) {}
+    try {
+      appEl.dispatchEvent(
+        new CustomEvent("yt-navigate", {
+          bubbles: true,
+          composed: true,
+          detail: { endpoint }
+        })
+      );
       return true;
     } catch (_) {
       return false;
@@ -389,27 +415,12 @@
     const url = `/watch?v=${encodeURIComponent(videoId)}&list=${encodeURIComponent(playlistId)}&index=${index}`;
     const fullUrl = `${window.location.origin}${url}`;
     const beforeHref = window.location.href;
+    const beforeTitle = getDisplayedTrackTitle();
     const isMusic = window.location.hostname === "music.youtube.com";
     const isMobile = window.location.hostname === "m.youtube.com";
 
-    // Unmute existing player immediately before switching tracks
+    // Unmute immediately inside the user's tap gesture
     forceUnmutePlayer();
-
-    // Mobile YouTube (m.youtube.com): reuse the existing unlocked <video> via loadVideoById first!
-    // This avoids a full page reload on iOS Safari & LiveContainer so playback stays UNMUTED & uninterrupted.
-    if (isMobile && window.location.pathname === "/watch") {
-      if (tryLoadVideoInPlace(videoId, url, true)) {
-        setTimeout(() => {
-          if (myToken !== navAttemptToken) return;
-          if (getLivePlayerVideoId() === videoId) {
-            notifyNavDone(videoId);
-          } else {
-            safeLocationNavigate(fullUrl);
-          }
-        }, 850);
-        return;
-      }
-    }
 
     const endpoint = {
       commandMetadata: {
@@ -426,6 +437,55 @@
       }
     };
 
+    // -----------------------------------------------------------------------
+    // Mobile YouTube (m.youtube.com):
+    // Use real SPA router (ytm-app / native link click) so title, comments,
+    // description, and playlist UI ALL update. Never use player-only loadVideoById!
+    // -----------------------------------------------------------------------
+    if (isMobile) {
+      const ytmMobileApp = document.querySelector("ytm-app");
+      let triggeredSpa = false;
+
+      if (ytmMobileApp) {
+        triggeredSpa = dispatchPolymerNavigate(ytmMobileApp, endpoint, false);
+      }
+
+      // If ytm-app didn't handle yt-navigate, try clicking an in-page link so m.youtube.com's SPA router intercepts it
+      if (!triggeredSpa) {
+        try {
+          const existingLink = document.querySelector(`a[href*="v=${CSS.escape(videoId)}"]`);
+          if (existingLink) {
+            existingLink.click();
+            triggeredSpa = true;
+          } else {
+            const host = ytmMobileApp || document.body;
+            const tempLink = document.createElement("a");
+            tempLink.href = url;
+            tempLink.style.display = "none";
+            host.appendChild(tempLink);
+            tempLink.click();
+            tempLink.remove();
+            triggeredSpa = true;
+          }
+        } catch (_) {}
+      }
+
+      // Verify full page metadata & URL actually navigated; if not, perform clean guarded navigation
+      setTimeout(() => {
+        if (myToken !== navAttemptToken) return;
+        const urlChangedToTarget = window.location.href.includes(`v=${videoId}`);
+        const curVid = getLivePlayerVideoId();
+        if (urlChangedToTarget && (curVid === videoId || getDisplayedTrackTitle() !== beforeTitle)) {
+          notifyNavDone(videoId);
+        } else if (!urlChangedToTarget) {
+          safeLocationNavigate(fullUrl);
+        } else {
+          notifyNavDone(videoId);
+        }
+      }, 950);
+      return;
+    }
+
     const ytdApp = document.querySelector("ytd-app");
     const ytmApp = document.querySelector("ytmusic-app");
     const appEl = ytdApp || ytmApp;
@@ -435,66 +495,68 @@
       return;
     }
 
-    // Tier 1: Native Polymer yt-navigate event (zero reload)
-    try {
-      if (isMusic && typeof appEl.fire === "function") {
-        appEl.fire("yt-navigate", { endpoint });
-      } else {
-        appEl.dispatchEvent(
-          new CustomEvent("yt-navigate", {
-            bubbles: true,
-            composed: true,
-            detail: { endpoint }
-          })
-        );
-      }
-    } catch (_) {}
+    // -----------------------------------------------------------------------
+    // YouTube Music (music.youtube.com):
+    // Always route through ytmusic-app's full watch state (never loadVideoById alone!)
+    // so title, lyrics, comments, artwork, and video mode ALWAYS update together.
+    // -----------------------------------------------------------------------
+    if (isMusic) {
+      dispatchPolymerNavigate(ytmApp, endpoint, true);
+
+      // Give ytmusic-app 1.4s to complete its /youtubei/v1/next watch-state update
+      const checkYtmComplete = (attempt) => {
+        if (myToken !== navAttemptToken) return;
+        const curVid = getLivePlayerVideoId();
+        const curTitle = getDisplayedTrackTitle();
+        const titleUpdated = !beforeTitle || (curTitle && curTitle !== beforeTitle);
+
+        if (curVid === videoId && titleUpdated) {
+          notifyNavDone(videoId);
+          return;
+        }
+
+        if (attempt === 1) {
+          // Retry once via yt-navigate CustomEvent in case rapid tapping dropped the first dispatch
+          try {
+            ytmApp.dispatchEvent(
+              new CustomEvent("yt-navigate", {
+                bubbles: true,
+                composed: true,
+                detail: { endpoint }
+              })
+            );
+          } catch (_) {}
+          setTimeout(() => checkYtmComplete(2), 1100);
+          return;
+        }
+
+        // If player switched audio OR stayed stuck without updating title/lyrics/video,
+        // perform a clean beforeunload-suppressed full navigation so UI & player resync 100%.
+        if (curVid !== videoId || !titleUpdated) {
+          safeLocationNavigate(fullUrl);
+        } else {
+          notifyNavDone(videoId);
+        }
+      };
+
+      setTimeout(() => checkYtmComplete(1), 1150);
+      return;
+    }
+
+    // -----------------------------------------------------------------------
+    // Desktop YouTube (www.youtube.com):
+    // -----------------------------------------------------------------------
+    dispatchPolymerNavigate(ytdApp, endpoint, false);
 
     setTimeout(() => {
       if (myToken !== navAttemptToken) return;
       const curVid = getLivePlayerVideoId();
-      if (curVid === videoId || (!isMusic && window.location.href !== beforeHref)) {
+      if (curVid === videoId || window.location.href !== beforeHref) {
         notifyNavDone(videoId);
-        return;
-      }
-
-      // Tier 2 (YouTube Music): ytmusic-app.navigate or #movie_player.loadVideoById (zero reload!)
-      if (isMusic) {
-        try {
-          if (typeof ytmApp?.navigate === "function") {
-            ytmApp.navigate(endpoint);
-          }
-        } catch (_) {}
-
-        setTimeout(() => {
-          if (myToken !== navAttemptToken) return;
-          if (getLivePlayerVideoId() === videoId) {
-            notifyNavDone(videoId);
-            return;
-          }
-          if (tryLoadVideoInPlace(videoId, url, false)) {
-            setTimeout(() => {
-              if (myToken !== navAttemptToken) return;
-              if (getLivePlayerVideoId() === videoId) {
-                notifyNavDone(videoId);
-              } else {
-                safeLocationNavigate(fullUrl);
-              }
-            }, 650);
-            return;
-          }
-          safeLocationNavigate(fullUrl);
-        }, 550);
-        return;
-      }
-
-      // Tier 3 (Desktop YouTube fallback): Guarded navigation with beforeunload suppressed
-      if (window.location.href === beforeHref) {
-        safeLocationNavigate(fullUrl);
       } else {
-        notifyNavDone(videoId);
+        safeLocationNavigate(fullUrl);
       }
-    }, 750);
+    }, 950);
   }
 
   window.addEventListener("message", (event) => {
@@ -1019,6 +1081,7 @@
   let declaredPlaylistTotal = null;
   let lastNavCompletedAt = 0;
   let lastPopupDismissAt = 0;
+  let lastNavStartedAt = 0;
 
   try {
     isBarCollapsed = localStorage.getItem(BAR_COLLAPSED_KEY) === "1";
@@ -2187,7 +2250,10 @@
   // -------------------------------------------------------------------------
   function jumpToTrackIndex(targetIdx, pushHistory = true) {
     if (!playlistTracks[targetIdx] || !currentPlaylistId) return;
-    if (isNavigating) return;
+    const now = Date.now();
+    // Prevent accidental double-tap within 350ms, while allowing deliberate rapid skips to supersede cleanly
+    if (now - lastNavStartedAt < 350) return;
+    lastNavStartedAt = now;
     isNavigating = true;
 
     const track = playlistTracks[targetIdx];
@@ -2237,7 +2303,7 @@
   }
 
   async function playNextRandomTrack() {
-    if (isNavigating) return;
+    if (Date.now() - lastNavStartedAt < 350) return;
     const pid = getPlaylistIdFromUrl();
     if (!pid) return;
     if (playlistTracks.length === 0 || currentPlaylistId !== pid) {
@@ -2271,7 +2337,7 @@
   }
 
   function playPrevShuffledTrack() {
-    if (isNavigating) return;
+    if (Date.now() - lastNavStartedAt < 350) return;
     syncManualTrackToHistory();
     if (historyPointer > 0) {
       historyPointer--;
@@ -2299,18 +2365,22 @@
     syncNativeNowPlaying();
   }
 
-  function togglePictureInPicture() {
-    const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
-    if (!video) {
-      showToast("Play a track first to open Miniplayer (PiP).");
-      return false;
-    }
-    try {
-      // Unlock & unmute inside the direct tap gesture before entering PiP
-      window.__rsUserPaused = false;
-      ensureUnmuted();
+  function findBestVideoForPiP() {
+    const all = Array.from(document.querySelectorAll("video"));
+    if (!all.length) return null;
+    // Prefer an active video with actual video frames (videoWidth > 0)
+    const withFrames = all.find((v) => v.videoWidth > 0 && v.videoHeight > 0);
+    if (withFrames) return withFrames;
+    return all.find((v) => v.classList.contains("html5-main-video")) || all[0];
+  }
 
-      // iOS Safari / WKWebView native Picture-in-Picture API
+  function enterPiPOnVideo(video) {
+    if (!video) return false;
+    try {
+      video.removeAttribute("disablepictureinpicture");
+      try { video.disablePictureInPicture = false; } catch (_) {}
+      video.playsInline = true;
+
       if (typeof video.webkitSetPresentationMode === "function") {
         const supportsPiP =
           typeof video.webkitSupportsPresentationMode !== "function" ||
@@ -2330,12 +2400,73 @@
       }
       if (typeof video.requestPictureInPicture === "function") {
         if (video.paused) video.play().catch(() => {});
-        video.requestPictureInPicture().catch(() => {
-          showToast("Tap Play on the video first, then tap Miniplayer.");
-        });
+        video.requestPictureInPicture().catch(() => {});
         return true;
       }
     } catch (_) {}
+    return false;
+  }
+
+  function togglePictureInPicture() {
+    window.__rsUserPaused = false;
+    ensureUnmuted();
+
+    let video = findBestVideoForPiP();
+    if (!video) {
+      showToast("Play a track first to open Miniplayer (PiP).");
+      return false;
+    }
+
+    // YouTube Music special handling:
+    // 1. If the bottom player sheet is minimized, the <video> is hidden/0x0 and iOS PiP ignores it.
+    // 2. If the track is in "Song" (audio-only) mode, switch to "Video" mode first if available.
+    if (isYouTubeMusic) {
+      const playerPage = document.querySelector("ytmusic-player-page");
+      const isPlayerOpen = Boolean(playerPage && playerPage.hasAttribute("player-page-open"));
+      if (!isPlayerOpen) {
+        const openBtn = document.querySelector(
+          'ytmusic-player-bar .toggle-player-page-button, ytmusic-player-bar button[aria-label*="player page" i], ytmusic-player-bar .middle-controls'
+        );
+        if (openBtn) {
+          try { openBtn.click(); } catch (_) {}
+        }
+      }
+
+      // If no video frames yet, check if YT Music has an available "Video" toggle (Song | Video switch)
+      if (video.videoWidth === 0) {
+        const videoModeBtn = document.querySelector(
+          'ytmusic-av-toggle .video-button:not([disabled]), ytmusic-player-page button[aria-label="Video"], ytmusic-av-toggle [aria-label="Video"]'
+        );
+        if (videoModeBtn) {
+          try { videoModeBtn.click(); } catch (_) {}
+          showToast("Switching to Video mode for Miniplayer…");
+          setTimeout(() => {
+            const v2 = findBestVideoForPiP();
+            if (v2 && v2.videoWidth > 0) {
+              enterPiPOnVideo(v2);
+            } else {
+              showToast("Tap Miniplayer once more when video starts.");
+            }
+          }, 850);
+          return true;
+        }
+        showToast("Audio-only track (no video stream) — background audio stays active when you exit.");
+        return false;
+      }
+
+      if (!isPlayerOpen) {
+        // Wait briefly for the player sheet to finish opening so video rect is non-zero
+        setTimeout(() => {
+          const v2 = findBestVideoForPiP();
+          if (!enterPiPOnVideo(v2)) {
+            showToast("Tap Miniplayer again while video is visible.");
+          }
+        }, 320);
+        return true;
+      }
+    }
+
+    if (enterPiPOnVideo(video)) return true;
     showToast("Tap Play on the video first, then tap Miniplayer.");
     return false;
   }
@@ -2592,6 +2723,10 @@
     const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
     if (!video || video === attachedVideo) return;
     attachedVideo = video;
+    try {
+      video.removeAttribute("disablepictureinpicture");
+      video.disablePictureInPicture = false;
+    } catch (_) {}
 
     video.addEventListener(
       "ended",
@@ -3069,7 +3204,7 @@
 
     const footer = document.createElement("div");
     footer.className = "rs-search-footer";
-    footer.textContent = `RawShuffle v1.2.4 · ${lastEntropySource} · ${formatNumber(playlistTracks.length)} tracks loaded`;
+    footer.textContent = `RawShuffle v1.2.5 · ${lastEntropySource} · ${formatNumber(playlistTracks.length)} tracks loaded`;
 
     modal.appendChild(body);
     modal.appendChild(footer);
@@ -3465,30 +3600,30 @@
     play: () => {
       window.__rsUserPaused = false;
       ensureUnmuted();
-      const v = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      const v = findBestVideoForPiP();
       if (v && v.paused) v.play().catch(() => {});
     },
     pause: () => {
       window.__rsUserPaused = true;
-      const v = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      const v = findBestVideoForPiP();
       if (v && !v.paused) v.pause();
     },
     togglePiP: () => togglePictureInPicture(),
     enterPiPIfPlaying: () => {
-      const v = document.querySelector("video.html5-main-video") || document.querySelector("video");
-      if (v && !v.paused && typeof v.webkitSetPresentationMode === "function") {
-        try { v.webkitSetPresentationMode("picture-in-picture"); } catch (_) {}
+      const v = findBestVideoForPiP();
+      if (v && !v.paused && v.videoWidth > 0) {
+        enterPiPOnVideo(v);
       }
     },
     resumeIfSystemPaused: () => {
-      const v = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      const v = findBestVideoForPiP();
       if (v && v.paused && !v.ended && !window.__rsUserPaused) {
         ensureUnmuted();
         v.play().catch(() => {});
       }
     },
     isPlaying: () => {
-      const v = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      const v = findBestVideoForPiP();
       return Boolean(v && !v.paused && !v.ended);
     },
     resetBarPosition: () => resetBarPosition(true)

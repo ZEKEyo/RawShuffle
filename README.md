@@ -2,7 +2,10 @@
 
 <p>
   <a href="https://chromewebstore.google.com/detail/kpgjodgagibnijgjbedbfpnmddijijdh">
-    <img src="https://img.shields.io/badge/Chrome_Web_Store-Install_(Chrome_/_Edge_/_Brave)-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Install on Chrome Web Store (Chrome, Edge, Brave)" />
+    <img src="https://img.shields.io/badge/Chrome_Web_Store-Install_(Chrome_/_Brave_/_Vivaldi)-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Install on Chrome Web Store (Chrome, Brave, Vivaldi)" />
+  </a>
+  <a href="https://microsoftedge.microsoft.com/addons/detail/rawshuffle-%E2%80%94-true-random-/ifnjccbiadefmpkbdlihamcfdpahbhcm">
+    <img src="https://img.shields.io/badge/Microsoft_Edge_Add--ons-Install_(Edge_Desktop_/_Android)-0078D7?style=for-the-badge&logo=microsoftedge&logoColor=white" alt="Install on Microsoft Edge Add-ons (Edge Desktop &amp; Android)" />
   </a>
   <!-- Uncomment once Firefox Add-ons review completes:
   <a href="https://addons.mozilla.org/firefox/addon/rawshuffle/">
@@ -11,7 +14,7 @@
   -->
 </p>
 
-**RawShuffle** is a free, open-source Chrome & Firefox extension that replaces YouTube's and Spotify Web's biased playlist shuffle with a **true, unbiased randomizer** that works across your **entire** playlist—even if it has 2,500+ songs.
+**RawShuffle** is a free, open-source Chrome, Edge & Firefox extension that replaces YouTube's and Spotify Web's biased playlist shuffle with a **true, unbiased randomizer** that works across your **entire** playlist—even if it has 2,500+ songs.
 
 > **Using the Spotify Desktop App instead of the browser?** Grab our companion Spicetify extension at **[ZEKEyo/RawShuffle-Spicetify](https://github.com/ZEKEyo/RawShuffle-Spicetify)** — includes beginner-friendly guides for **Official Spotify + Spicetify** (Windows/macOS/Linux) and an all-in-one ad-free **LibreSpot** setup for Windows.
 
@@ -23,12 +26,10 @@ Built-in shuffles on YouTube and Spotify only index a small window of your playl
 ### Browsers
 | Browser | Status | Notes |
 | :--- | :--- | :--- |
-| **Google Chrome** | Supported | Built-in global hotkeys (`Ctrl+Shift+7`–`0`) + optional Windows helper for `Alt+F5`–`F8`. |
-| **Mozilla Firefox** | Supported | Auto-pinned to toolbar; use optional Windows helper for unfocused background hotkeys. |
-| **Microsoft Edge, Brave, Opera, Vivaldi** | Supported | Uses the Chrome Web Store / `dist/chrome` package. |
-| **Firefox for Android** | Supported | Full `m.youtube.com` support with touch-friendly floating bar & playlist search (pairs great with uBlock Origin). |
-| **Edge & Vivaldi (Android)** | Supported | Vivaldi installs straight from Chrome Web Store; Edge uses the Chrome package (`dist/chrome`). |
-| **Safari (iOS, iPadOS & macOS)** | Supported | Works immediately on iOS Safari via [`userscript/RawShuffle.user.js`](userscript/RawShuffle.user.js) (Userscripts app), inside LiveContainer (`mobile/ios-app/`), or as an MV3 Safari Web Extension (`dist/safari`). |
+| **Google Chrome, Brave, Vivaldi, Opera** | Supported | Install directly from the **[Chrome Web Store](https://chromewebstore.google.com/detail/kpgjodgagibnijgjbedbfpnmddijijdh)** (includes **Vivaldi Android**). Built-in global hotkeys (`Ctrl+Shift+7`–`0`) + optional Windows helper for `Alt+F5`–`F8`. |
+| **Microsoft Edge (Desktop & Android)** | Supported | Install directly from **[Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/rawshuffle-%E2%80%94-true-random-/ifnjccbiadefmpkbdlihamcfdpahbhcm)**. Built-in global hotkeys (`Ctrl+Shift+7`–`0`) + optional Windows helper for `Alt+F5`–`F8`. |
+| **Mozilla Firefox (Desktop & Android)** | Supported | Auto-pinned to toolbar; full `m.youtube.com` support on **Firefox for Android** (pairs great with uBlock Origin); use optional Windows helper on desktop for unfocused background hotkeys. |
+| **Safari (iOS, iPadOS & macOS)** | Supported | Works immediately on iOS Safari via [`userscript/RawShuffle.user.js`](userscript/RawShuffle.user.js) (Userscripts app, with 1-tap Miniplayer PiP), inside LiveContainer (`mobile/ios-app/`), or as an MV3 Safari Web Extension (`dist/safari`). |
 
 ### Platforms & Websites
 | Platform / Website | Status | Notes |
@@ -66,8 +67,6 @@ Prefer the **Spotify Desktop app** instead of Spotify Web? Use the dedicated Spi
 
 ---
 
----
-
 ## Mobile & iOS Setup (Safari Userscripts, LiveContainer App & `.dylib` Tweaks)
 
 Everything for mobile lives right inside this repository—no separate iOS repos required:
@@ -77,7 +76,7 @@ Everything for mobile lives right inside this repository—no separate iOS repos
 | **A. Safari Userscript** *(Easiest for iOS Safari)* | iOS Safari (`m.youtube.com`, `music.youtube.com`) | Install the free **[Userscripts](https://apps.apple.com/us/app/userscripts/id1463298887)** App Store extension, save **[`userscript/RawShuffle.user.js`](https://raw.githubusercontent.com/ZEKEyo/RawShuffle/main/userscript/RawShuffle.user.js)** into its folder, and enable **Userscripts** in *Settings → Apps → Safari → Extensions*. | **Yes** (0 SideStore slots, never expires) |
 | **B. LiveContainer Standalone App** | iOS YouTube & YouTube Music inside **[LiveContainer](https://github.com/LiveContainer/LiveContainer)** | Download **`RawShuffle-LiveContainer.ipa`** from [Releases](https://github.com/ZEKEyo/RawShuffle/releases/latest) (or run **Actions → Build iOS LiveContainer App & Dylibs**) and import into LiveContainer (`+`). Full RawShuffle engine + background audio + PiP with **0 App Extensions**. See [`mobile/ios-app/`](mobile/ios-app/). | **Yes** (0 extra App IDs) |
 | **C. LiveContainer `.dylib` Tweaks** | Native iOS **Spotify** ([EeveeSpotifyReincarnated](https://github.com/SideloadLabs/EeveeSpotifyReincarnated)) & **YouTube** (`YouMod` / `uYouEnhanced`) | Download **`RawShuffleSpotify.dylib`** and **`RawShuffleYT.dylib`** from [Releases](https://github.com/ZEKEyo/RawShuffle/releases/latest) (or run **Actions → Build iOS LiveContainer App & Dylibs**) and assign them via **LiveContainer → Tweaks** (zero CydiaSubstrate dependency). See [`mobile/ios-tweaks/`](mobile/ios-tweaks/). | **Yes** (0 extra App IDs) |
-| **D. Android Mobile Browsers** | Firefox for Android, Vivaldi Android, Edge Android | Install RawShuffle from Chrome Web Store (Vivaldi), Edge Add-ons (Edge), or Firefox Add-ons (Firefox Android) for full `m.youtube.com` support. | N/A (Android) |
+| **D. Android Mobile Browsers** | Edge Android, Vivaldi Android, Firefox for Android | Install RawShuffle from **[Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/rawshuffle-%E2%80%94-true-random-/ifnjccbiadefmpkbdlihamcfdpahbhcm)** (Edge), **[Chrome Web Store](https://chromewebstore.google.com/detail/kpgjodgagibnijgjbedbfpnmddijijdh)** (Vivaldi), or Firefox Add-ons (Firefox Android) for full `m.youtube.com` support. | N/A (Android) |
 
 ## Easy Setup: Windows Background Hotkeys (`Alt+F5`, `Alt+F6`, `Alt+F7`)
 Want to skip or pause YouTube or Spotify Web while your browser is minimized or while playing a full-screen game?
@@ -91,7 +90,7 @@ Browser extensions live inside a strict security sandbox and cannot listen to yo
 
 | Browser | Built-in Background Hotkeys (No Download) | Need the Windows Helper? |
 | :--- | :--- | :--- |
-| **Chrome / Edge / Brave** | **Yes** — `Ctrl+Shift+7` (Prev), `Ctrl+Shift+8` (Pause), `Ctrl+Shift+9` (Next), `Ctrl+Shift+0` (Toggle) work unfocused out of the box (customizable at `chrome://extensions/shortcuts`). | **Optional.** Only install it if you specifically want **`Alt+F5` / `Alt+F6` / `Alt+F7` / `Alt+F8`** (or other `F1`–`F12` keys) in the background. |
+| **Chrome / Edge / Brave / Vivaldi** | **Yes** — `Ctrl+Shift+7` (Prev), `Ctrl+Shift+8` (Pause), `Ctrl+Shift+9` (Next), `Ctrl+Shift+0` (Toggle) work unfocused out of the box (customizable at `chrome://extensions/shortcuts`). | **Optional.** Only install it if you specifically want **`Alt+F5` / `Alt+F6` / `Alt+F7` / `Alt+F8`** (or other `F1`–`F12` keys) in the background. |
 | **Firefox** | **No** — `Alt+F5` / `Alt+F6` / `Alt+F7` / `Alt+F8` only work while Firefox is the active window. | **Yes**, if you want shortcuts to work while minimized or in another app/game. |
 
 ### 3-Step Install (Takes 30 Seconds)
@@ -124,6 +123,6 @@ Every file in `companion/` is readable plain text:
 - **Cross-platform (Node.js):** Run `npm run build`.
 
 Then load the generated folders:
-- **Chrome / Edge / Brave:** `chrome://extensions` → enable **Developer mode** → **Load unpacked** → select `dist/chrome`.
+- **Chrome / Edge / Brave / Vivaldi:** `chrome://extensions` → enable **Developer mode** → **Load unpacked** → select `dist/chrome`.
 - **Firefox:** `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on** → select `dist/firefox/manifest.json`.
 - **Safari (iOS / iPadOS / macOS):** Run the **Build Safari iOS IPA & Xcode Project** workflow under GitHub **Actions** (builds an unsigned `.ipa` for SideStore/LiveContainer plus an Xcode project), or upload `rawshuffle-safari-webext.zip` from Releases directly to **App Store Connect → Safari Web Extension Packager**.

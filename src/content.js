@@ -35,6 +35,7 @@
   let declaredPlaylistTotal = null;
   let lastNavCompletedAt = 0;
   let lastPopupDismissAt = 0;
+  let lastNavStartedAt = 0;
 
   try {
     isBarCollapsed = localStorage.getItem(BAR_COLLAPSED_KEY) === "1";
@@ -1207,7 +1208,10 @@
   // -------------------------------------------------------------------------
   function jumpToTrackIndex(targetIdx, pushHistory = true) {
     if (!playlistTracks[targetIdx] || !currentPlaylistId) return;
-    if (isNavigating) return;
+    const now = Date.now();
+    // Prevent accidental double-tap within 350ms, while allowing deliberate rapid skips to supersede cleanly
+    if (now - lastNavStartedAt < 350) return;
+    lastNavStartedAt = now;
     isNavigating = true;
 
     const track = playlistTracks[targetIdx];
@@ -1257,7 +1261,7 @@
   }
 
   async function playNextRandomTrack() {
-    if (isNavigating) return;
+    if (Date.now() - lastNavStartedAt < 350) return;
     const pid = getPlaylistIdFromUrl();
     if (!pid) return;
     if (playlistTracks.length === 0 || currentPlaylistId !== pid) {
@@ -1291,7 +1295,7 @@
   }
 
   function playPrevShuffledTrack() {
-    if (isNavigating) return;
+    if (Date.now() - lastNavStartedAt < 350) return;
     syncManualTrackToHistory();
     if (historyPointer > 0) {
       historyPointer--;
@@ -1319,18 +1323,22 @@
     syncNativeNowPlaying();
   }
 
-  function togglePictureInPicture() {
-    const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
-    if (!video) {
-      showToast("Play a track first to open Miniplayer (PiP).");
-      return false;
-    }
-    try {
-      // Unlock & unmute inside the direct tap gesture before entering PiP
-      window.__rsUserPaused = false;
-      ensureUnmuted();
+  function findBestVideoForPiP() {
+    const all = Array.from(document.querySelectorAll("video"));
+    if (!all.length) return null;
+    // Prefer an active video with actual video frames (videoWidth > 0)
+    const withFrames = all.find((v) => v.videoWidth > 0 && v.videoHeight > 0);
+    if (withFrames) return withFrames;
+    return all.find((v) => v.classList.contains("html5-main-video")) || all[0];
+  }
 
-      // iOS Safari / WKWebView native Picture-in-Picture API
+  function enterPiPOnVideo(video) {
+    if (!video) return false;
+    try {
+      video.removeAttribute("disablepictureinpicture");
+      try { video.disablePictureInPicture = false; } catch (_) {}
+      video.playsInline = true;
+
       if (typeof video.webkitSetPresentationMode === "function") {
         const supportsPiP =
           typeof video.webkitSupportsPresentationMode !== "function" ||
@@ -1350,12 +1358,73 @@
       }
       if (typeof video.requestPictureInPicture === "function") {
         if (video.paused) video.play().catch(() => {});
-        video.requestPictureInPicture().catch(() => {
-          showToast("Tap Play on the video first, then tap Miniplayer.");
-        });
+        video.requestPictureInPicture().catch(() => {});
         return true;
       }
     } catch (_) {}
+    return false;
+  }
+
+  function togglePictureInPicture() {
+    window.__rsUserPaused = false;
+    ensureUnmuted();
+
+    let video = findBestVideoForPiP();
+    if (!video) {
+      showToast("Play a track first to open Miniplayer (PiP).");
+      return false;
+    }
+
+    // YouTube Music special handling:
+    // 1. If the bottom player sheet is minimized, the <video> is hidden/0x0 and iOS PiP ignores it.
+    // 2. If the track is in "Song" (audio-only) mode, switch to "Video" mode first if available.
+    if (isYouTubeMusic) {
+      const playerPage = document.querySelector("ytmusic-player-page");
+      const isPlayerOpen = Boolean(playerPage && playerPage.hasAttribute("player-page-open"));
+      if (!isPlayerOpen) {
+        const openBtn = document.querySelector(
+          'ytmusic-player-bar .toggle-player-page-button, ytmusic-player-bar button[aria-label*="player page" i], ytmusic-player-bar .middle-controls'
+        );
+        if (openBtn) {
+          try { openBtn.click(); } catch (_) {}
+        }
+      }
+
+      // If no video frames yet, check if YT Music has an available "Video" toggle (Song | Video switch)
+      if (video.videoWidth === 0) {
+        const videoModeBtn = document.querySelector(
+          'ytmusic-av-toggle .video-button:not([disabled]), ytmusic-player-page button[aria-label="Video"], ytmusic-av-toggle [aria-label="Video"]'
+        );
+        if (videoModeBtn) {
+          try { videoModeBtn.click(); } catch (_) {}
+          showToast("Switching to Video mode for Miniplayer…");
+          setTimeout(() => {
+            const v2 = findBestVideoForPiP();
+            if (v2 && v2.videoWidth > 0) {
+              enterPiPOnVideo(v2);
+            } else {
+              showToast("Tap Miniplayer once more when video starts.");
+            }
+          }, 850);
+          return true;
+        }
+        showToast("Audio-only track (no video stream) — background audio stays active when you exit.");
+        return false;
+      }
+
+      if (!isPlayerOpen) {
+        // Wait briefly for the player sheet to finish opening so video rect is non-zero
+        setTimeout(() => {
+          const v2 = findBestVideoForPiP();
+          if (!enterPiPOnVideo(v2)) {
+            showToast("Tap Miniplayer again while video is visible.");
+          }
+        }, 320);
+        return true;
+      }
+    }
+
+    if (enterPiPOnVideo(video)) return true;
     showToast("Tap Play on the video first, then tap Miniplayer.");
     return false;
   }
@@ -1612,6 +1681,10 @@
     const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
     if (!video || video === attachedVideo) return;
     attachedVideo = video;
+    try {
+      video.removeAttribute("disablepictureinpicture");
+      video.disablePictureInPicture = false;
+    } catch (_) {}
 
     video.addEventListener(
       "ended",

@@ -1,7 +1,7 @@
 # Privacy Policy — RawShuffle
 
 **Effective Date:** December 12, 2026  
-**Product:** RawShuffle — True Random Playlist Shuffle (Chrome Web Store ID: `kpgjodgagibnijgjbedbfpnmddijijdh`, Microsoft Edge Add-ons, Mozilla Firefox Add-ons, and companion extensions)  
+**Product:** RawShuffle — True Random Playlist Shuffle (Chrome Web Store ID: `kpgjodgagibnijgjbedbfpnmddijijdh`, Microsoft Edge Add-ons ID: `ifnjccbiadefmpkbdlihamcfdpahbhcm`, Mozilla Firefox Add-ons, and companion extensions)  
 **Developer:** Ezekiel Motz (`ZEKEyo`)
 
 ## 1. Summary

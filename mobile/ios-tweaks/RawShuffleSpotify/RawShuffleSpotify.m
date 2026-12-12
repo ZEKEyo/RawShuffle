@@ -1,5 +1,5 @@
-// RawShuffleSpotify.m — True CSPRNG Shuffle Tweak for Spotify iOS (EeveeSpotifyReincarnated / LiveContainer)
-// Zero CydiaSubstrate dependency — links only Foundation, UIKit, Security, MediaPlayer.
+// RawShuffleSpotify.m — Deep Native CSPRNG Shuffle & Smart-Shuffle Blocker for Spotify iOS v9.2.2
+// Zero CydiaSubstrate dependency — links only Foundation, UIKit, CoreGraphics, QuartzCore, Security, MediaPlayer.
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <MediaPlayer/MediaPlayer.h>
@@ -8,6 +8,31 @@
 #import "../Shared/RawShuffleCore.h"
 #import "../Shared/RawShuffleHUD.h"
 #import "../Shared/RawShuffleSwizzle.h"
+
+static const void *kRSLastShuffledSigKey = &kRSLastShuffledSigKey;
+static const void *kRSLastRevisionKey = &kRSLastRevisionKey;
+
+static BOOL gSpotifyShuffleActive = YES;
+
+static Class rs_find_class_exact_or_suffix(NSString *exactName, NSString *suffix) {
+    Class c = NSClassFromString(exactName);
+    if (c) return c;
+    unsigned int numClasses = 0;
+    Class *classes = objc_copyClassList(&numClasses);
+    if (!classes) return Nil;
+    Class found = Nil;
+    for (unsigned int i = 0; i < numClasses; i++) {
+        const char *cname = class_getName(classes[i]);
+        if (!cname) continue;
+        NSString *s = [NSString stringWithUTF8String:cname];
+        if ([s isEqualToString:exactName] || (suffix.length && [s hasSuffix:suffix])) {
+            found = classes[i];
+            break;
+        }
+    }
+    free(classes);
+    return found;
+}
 
 static NSString *rs_spotify_item_key(id item) {
     if (!item) return @"";
@@ -22,82 +47,242 @@ static NSString *rs_spotify_item_key(id item) {
     return [item description] ?: @"";
 }
 
+static BOOL rs_spotify_track_is_manual_queue(id track) {
+    if (!track) return NO;
+    SEL selManual = NSSelectorFromString(@"spt_wasManuallyQueued");
+    if ([track respondsToSelector:selManual]) {
+        return ((BOOL (*)(id, SEL))objc_msgSend)(track, selManual);
+    }
+    SEL selQueued = NSSelectorFromString(@"spt_isQueued");
+    if ([track respondsToSelector:selQueued]) {
+        return ((BOOL (*)(id, SEL))objc_msgSend)(track, selQueued);
+    }
+    return NO;
+}
+
+// Preserves user's manually queued tracks at the front, CSPRNG-shuffles remaining playlist context tracks
+static NSArray *rs_spotify_shuffle_preserving_manual(NSArray *tracks) {
+    if (tracks.count <= 1) return tracks;
+    NSMutableArray *manual = [NSMutableArray array];
+    NSMutableArray *context = [NSMutableArray arrayWithCapacity:tracks.count];
+    for (id tr in tracks) {
+        if (rs_spotify_track_is_manual_queue(tr)) {
+            [manual addObject:tr];
+        } else {
+            [context addObject:tr];
+        }
+    }
+    if (context.count <= 1) return tracks;
+
+    RawShuffleSettings *settings = [RawShuffleSettings shared];
+    NSArray *shuffledCtx = nil;
+    if (settings.reduceRepeats) {
+        shuffledCtx = rs_weighted_shuffle_array(context, nil, settings.sessionPlayCounts, ^NSString *(id item) {
+            return rs_spotify_item_key(item);
+        });
+    } else {
+        shuffledCtx = rs_csprng_shuffle_array(context, nil);
+    }
+    settings.shuffleCount++;
+
+    if (manual.count == 0) return shuffledCtx;
+    NSMutableArray *combined = [NSMutableArray arrayWithCapacity:tracks.count];
+    [combined addObjectsFromArray:manual];
+    [combined addObjectsFromArray:shuffledCtx];
+    return [combined copy];
+}
+
+// Order-independent fingerprint of a track list so repeated UI setter calls don't endlessly re-shuffle
+static NSString *rs_spotify_set_signature(NSArray *tracks) {
+    if (!tracks.count) return @"";
+    NSMutableArray<NSString *> *keys = [NSMutableArray arrayWithCapacity:MIN(tracks.count, (NSUInteger)24)];
+    NSUInteger step = MAX((NSUInteger)1, tracks.count / 24);
+    for (NSUInteger i = 0; i < tracks.count; i += step) {
+        [keys addObject:rs_spotify_item_key(tracks[i])];
+    }
+    [keys sortUsingSelector:@selector(compare:)];
+    return [NSString stringWithFormat:@"%lu|%@", (unsigned long)tracks.count, [keys componentsJoinedByString:@","]];
+}
+
 static void rs_install_spotify_hooks(void) {
     RawShuffleSettings *settings = [RawShuffleSettings shared];
 
-    // 1. Hook NSURLSession / playlist-shuffle array methods dynamically across loaded Spotify classes
-    unsigned int numClasses = 0;
-    Class *classes = objc_copyClassList(&numClasses);
-    if (!classes) return;
-
-    NSArray<NSString *> *targetSubstrings = @[
-        @"Shuffle", @"PlayerQueue", @"ContextPage", @"PlayContext", @"SPTPlayer", @"TrackList"
-    ];
-    NSArray<NSString *> *shuffleArraySelectors = @[
-        @"shuffledTracks:", @"shuffleTracks:", @"shuffledItems:", @"shuffleArray:", @"shuffledList:"
-    ];
-    NSArray<NSString *> *shuffleGetterSelectors = @[
-        @"shuffledTracks", @"shuffledItems"
-    ];
-
-    for (unsigned int i = 0; i < numClasses; i++) {
-        Class cls = classes[i];
-        const char *cname = class_getName(cls);
-        if (!cname) continue;
-        NSString *className = [NSString stringWithUTF8String:cname];
-
-        // Skip Apple system frameworks
-        if ([className hasPrefix:@"NS"] || [className hasPrefix:@"UI"] ||
-            [className hasPrefix:@"CA"] || [className hasPrefix:@"CF"] ||
-            [className hasPrefix:@"_"]  || [className hasPrefix:@"RawShuffle"]) {
-            continue;
-        }
-
-        BOOL candidate = NO;
-        for (NSString *sub in targetSubstrings) {
-            if ([className rangeOfString:sub options:NSCaseInsensitiveSearch].location != NSNotFound) {
-                candidate = YES;
-                break;
-            }
-        }
-        if (!candidate) continue;
-
-        for (NSString *selName in shuffleArraySelectors) {
-            SEL sel = NSSelectorFromString(selName);
-            if (rs_swizzle_array_transformer(cls, sel, ^NSArray *(id target, NSArray *inputArray, NSArray *origOutput) {
-                if (!settings.enabled || inputArray.count <= 1) return origOutput;
-                settings.shuffleCount++;
-                if (settings.reduceRepeats) {
-                    return rs_weighted_shuffle_array(inputArray, nil, settings.sessionPlayCounts, ^NSString *(id item) {
-                        return rs_spotify_item_key(item);
-                    });
+    // -------------------------------------------------------------------------
+    // 1. Block Smart Shuffle when RawShuffle is enabled (stops recommended songs injection)
+    //    SmartShuffle_CoreImpl.OBJCONLY_SmartShuffleAllowedSettingProviderAdapter
+    // -------------------------------------------------------------------------
+    Class smartAllowCls = rs_find_class_exact_or_suffix(
+        @"SmartShuffle_CoreImpl.OBJCONLY_SmartShuffleAllowedSettingProviderAdapter",
+        @"SmartShuffleAllowedSettingProviderAdapter"
+    );
+    if (smartAllowCls) {
+        SEL allowSel = NSSelectorFromString(@"isSmartShuffleAllowed");
+        Method m = class_getInstanceMethod(smartAllowCls, allowSel);
+        if (m && method_getNumberOfArguments(m) == 2) {
+            IMP origImp = method_getImplementation(m);
+            typedef BOOL (*OrigFn)(id, SEL);
+            OrigFn origFn = (OrigFn)origImp;
+            method_setImplementation(m, imp_implementationWithBlock(^BOOL(id _self) {
+                [settings recordHookHit:@"SmartShuffleAllowed.isSmartShuffleAllowed"];
+                if (settings.enabled && settings.blockSmartShuffle) {
+                    return NO;
                 }
-                return rs_csprng_shuffle_array(inputArray, nil);
-            })) {
-                [settings logHook:[NSString stringWithFormat:@"Hooked -[%@ %@]", className, selName]];
-            }
-        }
-
-        for (NSString *selName in shuffleGetterSelectors) {
-            SEL sel = NSSelectorFromString(selName);
-            if (rs_swizzle_array_getter(cls, sel, ^NSArray *(id target, NSArray *origArray) {
-                if (!settings.enabled || origArray.count <= 1) return origArray;
-                settings.shuffleCount++;
-                if (settings.reduceRepeats) {
-                    return rs_weighted_shuffle_array(origArray, nil, settings.sessionPlayCounts, ^NSString *(id item) {
-                        return rs_spotify_item_key(item);
-                    });
-                }
-                return rs_csprng_shuffle_array(origArray, nil);
-            })) {
-                [settings logHook:[NSString stringWithFormat:@"Hooked -[%@ %@]", className, selName]];
-            }
+                return origFn(_self, allowSel);
+            }));
+            [settings logHook:@"Hooked -[OBJCONLY_SmartShuffleAllowedSettingProviderAdapter isSmartShuffleAllowed]"];
         }
     }
 
-    free(classes);
+    // -------------------------------------------------------------------------
+    // 2. Track Shuffle State toggles in SmartShuffleHandlerImplementation
+    //    setShuffleState:for:showConfirmationUI:completion: [v44@0:8Q16@24B32@?36]
+    // -------------------------------------------------------------------------
+    Class smartHandlerCls = rs_find_class_exact_or_suffix(
+        @"SmartShuffle_CoreImpl.SmartShuffleHandlerImplementation",
+        @".SmartShuffleHandlerImplementation"
+    );
+    if (smartHandlerCls) {
+        SEL setStateSel = NSSelectorFromString(@"setShuffleState:for:showConfirmationUI:completion:");
+        Method m = class_getInstanceMethod(smartHandlerCls, setStateSel);
+        if (m && method_getNumberOfArguments(m) == 6) {
+            IMP origImp = method_getImplementation(m);
+            typedef void (*OrigFn)(id, SEL, NSUInteger, id, BOOL, id);
+            OrigFn origFn = (OrigFn)origImp;
+            method_setImplementation(m, imp_implementationWithBlock(^(id _self, NSUInteger state, id entity, BOOL showUI, id completion) {
+                [settings recordHookHit:@"SmartShuffleHandler.setShuffleState"];
+                // State 0 = Off, 1 = Regular Shuffle, 2 = Smart Shuffle
+                NSUInteger effectiveState = state;
+                if (settings.enabled && settings.blockSmartShuffle && state == 2) {
+                    effectiveState = 1; // Downgrade Smart Shuffle -> standard Shuffle
+                }
+                gSpotifyShuffleActive = (effectiveState != 0);
+                origFn(_self, setStateSel, effectiveState, entity, showUI, completion);
+            }));
+            [settings logHook:@"Hooked -[SmartShuffleHandlerImplementation setShuffleState:for:showConfirmationUI:completion:]"];
+        }
+    }
 
-    // 2. Track Now Playing transitions via MPNowPlayingInfoCenter to feed Reduce Session Repeats
+    // -------------------------------------------------------------------------
+    // 3. SPTPlayerContextPage -setTracks: [v24@0:8@16]
+    //    Reorders playlist context pages with Hardware CSPRNG when RawShuffle is active
+    // -------------------------------------------------------------------------
+    Class ctxPageCls = NSClassFromString(@"SPTPlayerContextPage");
+    if (ctxPageCls) {
+        SEL setTrSel = NSSelectorFromString(@"setTracks:");
+        Method m = class_getInstanceMethod(ctxPageCls, setTrSel);
+        if (m && method_getNumberOfArguments(m) == 3) {
+            IMP origImp = method_getImplementation(m);
+            typedef void (*OrigFn)(id, SEL, id);
+            OrigFn origFn = (OrigFn)origImp;
+            method_setImplementation(m, imp_implementationWithBlock(^(id _self, id tracksObj) {
+                [settings recordHookHit:@"SPTPlayerContextPage.setTracks"];
+                if (settings.enabled && gSpotifyShuffleActive && [tracksObj isKindOfClass:[NSArray class]]) {
+                    NSArray *tracks = (NSArray *)tracksObj;
+                    if (tracks.count > 1) {
+                        NSString *sig = rs_spotify_set_signature(tracks);
+                        NSString *prevSig = objc_getAssociatedObject(_self, kRSLastShuffledSigKey);
+                        if (![sig isEqualToString:prevSig]) {
+                            objc_setAssociatedObject(_self, kRSLastShuffledSigKey, sig, OBJC_ASSOCIATION_COPY_NONATOMIC);
+                            tracksObj = rs_spotify_shuffle_preserving_manual(tracks);
+                        }
+                    }
+                }
+                origFn(_self, setTrSel, tracksObj);
+            }));
+            [settings logHook:@"Hooked -[SPTPlayerContextPage setTracks:]"];
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. SPTPlayerQueueImplementation -setNextTracks: [v24@0:8@16]
+    // -------------------------------------------------------------------------
+    Class qImplCls = NSClassFromString(@"SPTPlayerQueueImplementation");
+    if (qImplCls) {
+        SEL setNextSel = NSSelectorFromString(@"setNextTracks:");
+        Method m = class_getInstanceMethod(qImplCls, setNextSel);
+        if (m && method_getNumberOfArguments(m) == 3) {
+            IMP origImp = method_getImplementation(m);
+            typedef void (*OrigFn)(id, SEL, id);
+            OrigFn origFn = (OrigFn)origImp;
+            method_setImplementation(m, imp_implementationWithBlock(^(id _self, id tracksObj) {
+                [settings recordHookHit:@"SPTPlayerQueueImpl.setNextTracks"];
+                if (settings.enabled && gSpotifyShuffleActive && [tracksObj isKindOfClass:[NSArray class]]) {
+                    NSArray *tracks = (NSArray *)tracksObj;
+                    if (tracks.count > 1) {
+                        NSString *sig = rs_spotify_set_signature(tracks);
+                        NSString *prevSig = objc_getAssociatedObject(_self, kRSLastShuffledSigKey);
+                        if (![sig isEqualToString:prevSig]) {
+                            objc_setAssociatedObject(_self, kRSLastShuffledSigKey, sig, OBJC_ASSOCIATION_COPY_NONATOMIC);
+                            tracksObj = rs_spotify_shuffle_preserving_manual(tracks);
+                        }
+                    }
+                }
+                origFn(_self, setNextSel, tracksObj);
+            }));
+            [settings logHook:@"Hooked -[SPTPlayerQueueImplementation setNextTracks:]"];
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. SPTPlayerQueueSnapshotImpl -initWithTracks:revision: [@32@0:8@16@24]
+    // -------------------------------------------------------------------------
+    Class snapCls = NSClassFromString(@"SPTPlayerQueueSnapshotImpl");
+    if (snapCls) {
+        SEL initSnapSel = NSSelectorFromString(@"initWithTracks:revision:");
+        Method m = class_getInstanceMethod(snapCls, initSnapSel);
+        if (m && method_getNumberOfArguments(m) == 4) {
+            IMP origImp = method_getImplementation(m);
+            typedef id (*OrigFn)(id, SEL, id, id);
+            OrigFn origFn = (OrigFn)origImp;
+            method_setImplementation(m, imp_implementationWithBlock(^id(id _self, id tracksObj, id revision) {
+                [settings recordHookHit:@"SPTPlayerQueueSnapshot.initWithTracks"];
+                if (settings.enabled && gSpotifyShuffleActive && [tracksObj isKindOfClass:[NSArray class]]) {
+                    NSArray *tracks = (NSArray *)tracksObj;
+                    if (tracks.count > 1) {
+                        tracksObj = rs_spotify_shuffle_preserving_manual(tracks);
+                    }
+                }
+                return origFn(_self, initSnapSel, tracksObj, revision);
+            }));
+            [settings logHook:@"Hooked -[SPTPlayerQueueSnapshotImpl initWithTracks:revision:]"];
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. ESPContextPlayerClientImpl — observe C++ Orbit setQueue / getQueue traffic
+    // -------------------------------------------------------------------------
+    Class espClientCls = NSClassFromString(@"ESPContextPlayerClientImpl");
+    if (espClientCls) {
+        SEL setQSel = NSSelectorFromString(@"setQueue:onResponse:");
+        Method mSetQ = class_getInstanceMethod(espClientCls, setQSel);
+        if (mSetQ && method_getNumberOfArguments(mSetQ) == 4) {
+            IMP origImp = method_getImplementation(mSetQ);
+            typedef id (*OrigFn)(id, SEL, id, id);
+            OrigFn origFn = (OrigFn)origImp;
+            method_setImplementation(mSetQ, imp_implementationWithBlock(^id(id _self, id req, id respBlock) {
+                [settings recordHookHit:@"ESPContextPlayerClient.setQueue"];
+                if (settings.enabled && gSpotifyShuffleActive && req) {
+                    // Inspect & shuffle nextTracksArray / nextTracks on the protobuf request if mutable/settable
+                    SEL getNextArr = NSSelectorFromString(@"nextTracksArray");
+                    SEL setNextArr = NSSelectorFromString(@"setNextTracksArray:");
+                    if ([req respondsToSelector:getNextArr] && [req respondsToSelector:setNextArr]) {
+                        id arr = ((id (*)(id, SEL))objc_msgSend)(req, getNextArr);
+                        if ([arr isKindOfClass:[NSArray class]] && [(NSArray *)arr count] > 1) {
+                            NSArray *shuffled = rs_spotify_shuffle_preserving_manual((NSArray *)arr);
+                            ((void (*)(id, SEL, id))objc_msgSend)(req, setNextArr, [shuffled mutableCopy]);
+                            [settings recordHookHit:@"ESPContextPlayerClient.setQueue.shuffled"];
+                        }
+                    }
+                }
+                return origFn(_self, setQSel, req, respBlock);
+            }));
+            [settings logHook:@"Hooked -[ESPContextPlayerClientImpl setQueue:onResponse:]"];
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. Track Now Playing transitions via MPNowPlayingInfoCenter to feed Reduce Session Repeats
+    // -------------------------------------------------------------------------
     Class npClass = [MPNowPlayingInfoCenter class];
     SEL setInfoSel = @selector(setNowPlayingInfo:);
     Method m = class_getInstanceMethod(npClass, setInfoSel);
@@ -128,23 +313,33 @@ static NSString *rs_build_spotify_diagnostics(void) {
     NSString *ver = NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"] ?: @"?";
     NSString *bid = NSBundle.mainBundle.bundleIdentifier ?: @"?";
 
-    NSArray<NSString *> *discovered = rs_scan_classes_for_diagnostics(
-        @[@"SPTPlayer", @"SPTStatefulPlayer", @"PlayOptions", @"Shuffle", @"PlayerQueue", @"ContextPlayer"],
-        @[@"shuffle", @"nextTrack", @"skipToNext", @"playContext", @"queue", @"tracks"],
-        45
+    // Also inspect ESPContextPlayer / SPTPlayerImpl play methods in case Orbit uses a separate playContext entry point
+    NSArray<NSString *> *extraPlay = rs_scan_classes_for_diagnostics(
+        @[@"ESPContextPlayerClient", @"ESPSetQueue", @"SPTPlayerImpl", @"SPTStatefulPlayerImpl", @"PlayContext"],
+        @[@"play", @"queue", @"shuffle", @"tracks", @"skip"],
+        25
     );
 
     NSMutableString *out = [NSMutableString string];
-    [out appendFormat:@"=== RawShuffleSpotify Diagnostics ===\n"];
+    [out appendFormat:@"=== RawShuffleSpotify v1.2.5 Diagnostics ===\n"];
     [out appendFormat:@"App: %@ (v%@)\n", bid, ver];
-    [out appendFormat:@"Enabled: %@ | ReduceRepeats: %@ | Shuffles: %lu\n\n",
-     s.enabled ? @"YES" : @"NO", s.reduceRepeats ? @"YES" : @"NO", (unsigned long)s.shuffleCount];
+    [out appendFormat:@"Enabled: %@ | ReduceRepeats: %@ | BlockSmartShuffle: %@ | Shuffles: %lu\n\n",
+     s.enabled ? @"YES" : @"NO",
+     s.reduceRepeats ? @"YES" : @"NO",
+     s.blockSmartShuffle ? @"YES" : @"NO",
+     (unsigned long)s.shuffleCount];
     [out appendString:@"--- Active Hooks ---\n"];
     for (NSString *h in s.hookLog) {
         [out appendFormat:@"• %@\n", h];
     }
-    [out appendString:@"\n--- Discovered Spotify Player/Shuffle Classes ---\n"];
-    for (NSString *d in discovered) {
+    [out appendString:@"\n--- Live Hook Hit Counts ---\n"];
+    @synchronized(s.hookHitCounts) {
+        for (NSString *k in [s.hookHitCounts.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+            [out appendFormat:@"• %@: %@\n", k, s.hookHitCounts[k]];
+        }
+    }
+    [out appendString:@"\n--- ESP/Player Play Methods ---\n"];
+    for (NSString *d in extraPlay) {
         [out appendFormat:@"• %@\n", d];
     }
     return out;
@@ -153,7 +348,6 @@ static NSString *rs_build_spotify_diagnostics(void) {
 __attribute__((constructor))
 static void RawShuffleSpotifyInit(void) {
     @autoreleasepool {
-        // Defer slightly so Spotify's Swift/ObjC frameworks finish loading inside LiveContainer
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             rs_install_spotify_hooks();
             [[RawShuffleHUD shared] installWithAppTag:@"Spotify" diagnosticsBuilder:^NSString *{

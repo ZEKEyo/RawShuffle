@@ -32,7 +32,7 @@ static inline double rs_random_double(void) {
     return (double)((high * 67108864ULL) + low) / 9007199254740992.0;
 }
 
-// Fisher-Yates true CSPRNG shuffle of any NSArray (optionally pinning currentItem to index 0)
+// Fisher-Yates true CSPRNG shuffle of any NSArray (optionally pinning keepFirstObject to index 0)
 static inline NSArray *rs_csprng_shuffle_array(NSArray *input, id _Nullable keepFirstObject) {
     if (input.count <= 1) return input;
     NSMutableArray *arr = [input mutableCopy];
@@ -106,16 +106,66 @@ static inline NSArray *rs_weighted_shuffle_array(NSArray *input,
     return [result copy];
 }
 
+// Build a CSPRNG bijection permutation of [0..count-1], pinning pinnedUnshuffledIndex at shuffled position 0
+static inline NSDictionary<NSString *, NSArray<NSNumber *> *> *rs_build_index_permutation(
+    NSUInteger count,
+    NSUInteger pinnedUnshuffledIndex,
+    BOOL reduceRepeats,
+    NSArray * _Nullable items,
+    NSDictionary<NSString *, NSNumber *> * _Nullable playCounts,
+    NSString *(^ _Nullable keyBlock)(id item)
+) {
+    NSMutableArray<NSNumber *> *indices = [NSMutableArray arrayWithCapacity:count];
+    BOOL hasPin = (pinnedUnshuffledIndex < count);
+    for (NSUInteger i = 0; i < count; i++) {
+        if (hasPin && i == pinnedUnshuffledIndex) continue;
+        [indices addObject:@(i)];
+    }
+
+    NSArray<NSNumber *> *shuffledRest = nil;
+    if (reduceRepeats && items.count == count && playCounts.count > 0) {
+        shuffledRest = rs_weighted_shuffle_array(indices, nil, playCounts, ^NSString *(NSNumber *idxNum) {
+            NSUInteger idx = idxNum.unsignedIntegerValue;
+            id obj = (idx < items.count) ? items[idx] : idxNum;
+            return keyBlock ? keyBlock(obj) : [obj description];
+        });
+    } else {
+        shuffledRest = rs_csprng_shuffle_array(indices, nil);
+    }
+
+    NSMutableArray<NSNumber *> *s2u = [NSMutableArray arrayWithCapacity:count];
+    if (hasPin) {
+        [s2u addObject:@(pinnedUnshuffledIndex)];
+    }
+    [s2u addObjectsFromArray:shuffledRest];
+
+    NSMutableArray<NSNumber *> *u2s = [NSMutableArray arrayWithCapacity:count];
+    for (NSUInteger i = 0; i < count; i++) {
+        [u2s addObject:@(i)];
+    }
+    for (NSUInteger sIdx = 0; sIdx < s2u.count; sIdx++) {
+        NSUInteger uIdx = s2u[sIdx].unsignedIntegerValue;
+        if (uIdx < count) {
+            u2s[uIdx] = @(sIdx);
+        }
+    }
+
+    return @{ @"s2u": [s2u copy], @"u2s": [u2s copy] };
+}
+
 @interface RawShuffleSettings : NSObject
 @property (nonatomic, assign) BOOL enabled;
 @property (nonatomic, assign) BOOL reduceRepeats;
+@property (nonatomic, assign) BOOL blockSmartShuffle;
 @property (nonatomic, assign) BOOL showFloatingPill;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *sessionPlayCounts;
 @property (nonatomic, strong) NSMutableArray<NSString *> *hookLog;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *hookHitCounts;
 @property (nonatomic, assign) NSUInteger shuffleCount;
 + (instancetype)shared;
 - (void)recordPlayForKey:(NSString *)key;
 - (void)logHook:(NSString *)line;
+- (void)recordHookHit:(NSString *)hookName;
 @end
 
 @implementation RawShuffleSettings
@@ -132,9 +182,11 @@ static inline NSArray *rs_weighted_shuffle_array(NSArray *input,
         NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
         if ([ud objectForKey:@"RS_Enabled"] == nil) [ud setBool:YES forKey:@"RS_Enabled"];
         if ([ud objectForKey:@"RS_ReduceRepeats"] == nil) [ud setBool:NO forKey:@"RS_ReduceRepeats"];
+        if ([ud objectForKey:@"RS_BlockSmartShuffle"] == nil) [ud setBool:YES forKey:@"RS_BlockSmartShuffle"];
         if ([ud objectForKey:@"RS_ShowPill"] == nil) [ud setBool:YES forKey:@"RS_ShowPill"];
         _sessionPlayCounts = [NSMutableDictionary dictionary];
         _hookLog = [NSMutableArray array];
+        _hookHitCounts = [NSMutableDictionary dictionary];
     }
     return self;
 }
@@ -142,6 +194,8 @@ static inline NSArray *rs_weighted_shuffle_array(NSArray *input,
 - (void)setEnabled:(BOOL)enabled { [[NSUserDefaults standardUserDefaults] setBool:enabled forKey:@"RS_Enabled"]; }
 - (BOOL)reduceRepeats { return [[NSUserDefaults standardUserDefaults] boolForKey:@"RS_ReduceRepeats"]; }
 - (void)setReduceRepeats:(BOOL)v { [[NSUserDefaults standardUserDefaults] setBool:v forKey:@"RS_ReduceRepeats"]; }
+- (BOOL)blockSmartShuffle { return [[NSUserDefaults standardUserDefaults] boolForKey:@"RS_BlockSmartShuffle"]; }
+- (void)setBlockSmartShuffle:(BOOL)v { [[NSUserDefaults standardUserDefaults] setBool:v forKey:@"RS_BlockSmartShuffle"]; }
 - (BOOL)showFloatingPill { return [[NSUserDefaults standardUserDefaults] boolForKey:@"RS_ShowPill"]; }
 - (void)setShowFloatingPill:(BOOL)v { [[NSUserDefaults standardUserDefaults] setBool:v forKey:@"RS_ShowPill"]; }
 - (void)recordPlayForKey:(NSString *)key {
@@ -159,6 +213,13 @@ static inline NSArray *rs_weighted_shuffle_array(NSArray *input,
         }
     }
     NSLog(@"[RawShuffle] %@", line);
+}
+- (void)recordHookHit:(NSString *)hookName {
+    if (!hookName.length) return;
+    @synchronized(self.hookHitCounts) {
+        NSInteger cur = self.hookHitCounts[hookName].integerValue;
+        self.hookHitCounts[hookName] = @(cur + 1);
+    }
 }
 @end
 

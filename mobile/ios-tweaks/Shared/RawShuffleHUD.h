@@ -197,6 +197,14 @@ NS_ASSUME_NONNULL_BEGIN
         s.reduceRepeats = !s.reduceRepeats;
     }]];
 
+    if ([self.appTag isEqualToString:@"Spotify"]) {
+        [sheet addAction:[UIAlertAction actionWithTitle:(s.blockSmartShuffle ? @"Block Smart Shuffle: ON" : @"Block Smart Shuffle: OFF")
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(__unused UIAlertAction *a) {
+            s.blockSmartShuffle = !s.blockSmartShuffle;
+        }]];
+    }
+
     [sheet addAction:[UIAlertAction actionWithTitle:@"Reset Session Play History"
                                               style:UIAlertActionStyleDefault
                                             handler:^(__unused UIAlertAction *a) {
