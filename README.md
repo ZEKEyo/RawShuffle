@@ -1,4 +1,4 @@
-# RawShuffle — True Random Playlist Shuffle (YouTube & Spotify Web)
+# RawShuffle — True Random Playlist Shuffle (YouTube & Spotify)
 
 <p>
   <a href="https://chromewebstore.google.com/detail/kpgjodgagibnijgjbedbfpnmddijijdh">
@@ -13,12 +13,12 @@
 
 **RawShuffle** is a free, open-source Chrome & Firefox extension that replaces YouTube's and Spotify Web's biased playlist shuffle with a **true, unbiased randomizer** that works across your **entire** playlist—even if it has 2,500+ songs.
 
-> **Using the Spotify Desktop App?** Check out the companion Spicetify port at [RawShuffle-Spicetify](https://github.com/ZEKEyo/RawShuffle-Spicetify).
+> **Using the Spotify Desktop App instead of the browser?** Grab our companion Spicetify extension at **[ZEKEyo/RawShuffle-Spicetify](https://github.com/ZEKEyo/RawShuffle-Spicetify)** — includes beginner-friendly guides for **Official Spotify + Spicetify** (Windows/macOS/Linux) and an all-in-one ad-free **LibreSpot** setup for Windows.
 
 ## Why RawShuffle?
 Built-in shuffles on YouTube and Spotify only index a small window of your playlist or heavily favor songs you recently played or liked. RawShuffle loads **every song** in your playlist (Public, Unlisted, or Private—no API key required), picks a mathematically unbiased random track from `1` to `N`, and jumps straight to it with instant autoplay.
 
-## Supported Browsers & Websites
+## Supported Browsers & Platforms
 
 ### Browsers
 | Browser | Status | Notes |
@@ -28,12 +28,13 @@ Built-in shuffles on YouTube and Spotify only index a small window of your playl
 | **Microsoft Edge, Brave, Opera, Vivaldi** | Supported | Uses the Chrome Web Store / `dist/chrome` package. |
 | **Safari / Other Browsers** | Planned | On the roadmap for future releases. |
 
-### Websites
-| Website | Status | Notes |
+### Platforms & Websites
+| Platform / Website | Status | Notes |
 | :--- | :--- | :--- |
 | **YouTube (`youtube.com`)** | Supported | Full `1..N` playlist indexing (Public, Unlisted, and Private), instant SPA skipping, PiP miniplayer support, and autoplay. |
 | **YouTube Music (`music.youtube.com`)** | Supported | True-random shuffling, instant playlist search, and hotkey controls. |
 | **Spotify Web (`open.spotify.com`)** | Supported | Opt-in inside the popup (requests `open.spotify.com` permission only when turned on). Supports playlists, Liked Songs, albums, Miniplayer, and a movable/hideable bar. |
+| **Spotify Desktop App (Spicetify)** | Supported | Available on **Spicetify Marketplace** and **[ZEKEyo/RawShuffle-Spicetify](https://github.com/ZEKEyo/RawShuffle-Spicetify)** (works with Official Spotify + Spicetify, or all-in-one ad-free Windows setup via LibreSpot). |
 | **SoundCloud & More** | Planned | Additional streaming platforms will be added based on community demand. |
 
 ---
@@ -52,6 +53,17 @@ Built-in shuffles on YouTube and Spotify only index a small window of your playl
 
 ---
 
+## Spotify Desktop App (Spicetify & Ad-Free Options)
+Prefer the **Spotify Desktop app** instead of Spotify Web? Use the dedicated Spicetify extension at **[ZEKEyo/RawShuffle-Spicetify](https://github.com/ZEKEyo/RawShuffle-Spicetify)**—it takes about 2 minutes to set up:
+
+| What you want | Recommended setup |
+| :--- | :--- |
+| **Official Spotify + RawShuffle (Main / Recommended)** | Install the standard [Spotify Desktop app](https://www.spotify.com/download) + [Spicetify](https://spicetify.app/docs/getting-started) + Marketplace, then install **RawShuffle** from the **Extensions** tab *(change **Sort by** to **Recently Updated** or click **Load more** before searching `RawShuffle`)*. Optional: grab **Adblockify** inside Marketplace. **[Step-by-step guide →](https://github.com/ZEKEyo/RawShuffle-Spicetify#method-1-official-spotify--spicetify-recommended)** |
+| **All-in-One Ad-Free Spotify ([SpotX](https://github.com/SpotX-Official/SpotX)) + Marketplace (Windows, no commands)** | Use **[LibreSpot](https://github.com/SysAdminDoc/LibreSpot)** — it bundles SpotX, Spicetify, and Marketplace together out of the box and avoids the missing-Marketplace conflict that happens when SpotX and Spicetify are installed separately. **[Step-by-step guide →](https://github.com/ZEKEyo/RawShuffle-Spicetify#method-2-all-in-one-ad-free-setup-with-librespot-windows)** |
+| **Manual / No-Marketplace Install** | Use the 1-click Windows `.bat` installer or copy `rawshuffle.js` straight into your Spicetify `Extensions` folder. **[Step-by-step guide →](https://github.com/ZEKEyo/RawShuffle-Spicetify#method-3-manual-install-advanced--no-marketplace)** |
+
+---
+
 ## Easy Setup: Windows Background Hotkeys (`Alt+F5`, `Alt+F6`, `Alt+F7`)
 Want to skip or pause YouTube or Spotify Web while your browser is minimized or while playing a full-screen game?
 
@@ -64,8 +76,8 @@ Browser extensions live inside a strict security sandbox and cannot listen to yo
 
 | Browser | Built-in Background Hotkeys (No Download) | Need the Windows Helper? |
 | :--- | :--- | :--- |
-| **Chrome / Edge / Brave** | **Yes** — `Ctrl+Shift+7` (Prev), `Ctrl+Shift+8` (Pause), `Ctrl+Shift+9` (Next), `Ctrl+Shift+0` (Toggle) work unfocused out of the box (customizable at `chrome://extensions/shortcuts`). | **Optional.** Only install it if you specifically want **`Alt+F5` / `Alt+F6` / `Alt+F7`** (or other `F1`–`F12` keys) in the background. |
-| **Firefox** | **No** — `Alt+F5` / `Alt+F6` / `Alt+F7` only work while Firefox is the active window. | **Yes**, if you want shortcuts to work while minimized or in another app/game. |
+| **Chrome / Edge / Brave** | **Yes** — `Ctrl+Shift+7` (Prev), `Ctrl+Shift+8` (Pause), `Ctrl+Shift+9` (Next), `Ctrl+Shift+0` (Toggle) work unfocused out of the box (customizable at `chrome://extensions/shortcuts`). | **Optional.** Only install it if you specifically want **`Alt+F5` / `Alt+F6` / `Alt+F7` / `Alt+F8`** (or other `F1`–`F12` keys) in the background. |
+| **Firefox** | **No** — `Alt+F5` / `Alt+F6` / `Alt+F7` / `Alt+F8` only work while Firefox is the active window. | **Yes**, if you want shortcuts to work while minimized or in another app/game. |
 
 ### 3-Step Install (Takes 30 Seconds)
 1. **Download & Unzip** [`rawshuffle-windows-companion.zip`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip) from the [Releases page](https://github.com/ZEKEyo/RawShuffle/releases/latest) (or use the `companion/` folder in this repo).
