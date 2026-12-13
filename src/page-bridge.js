@@ -272,10 +272,13 @@
   }
 
   function forcePlayUnmuted() {
+    if (window.__rsUserPaused) return;
     forceUnmutePlayer();
+    const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
     const state = getLivePlayerState();
-    // Never fight a player that is already actively playing (1) or buffering (3)
-    if (state === 1 || state === 3) return;
+    // Never fight a player that is genuinely playing (1), or actively buffering (3) when not stalled-paused
+    if (state === 1 && video && !video.paused) return;
+    if (state === 3 && (!video || !video.paused || video.readyState < 2)) return;
     try {
       const p = getLivePlayer();
       if (p && typeof p.playVideo === "function") {
@@ -283,7 +286,6 @@
       }
     } catch (_) {}
     try {
-      const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
       if (video && video.paused) {
         const pr = video.play();
         if (pr && typeof pr.catch === "function") pr.catch(() => {});
@@ -427,9 +429,16 @@
   }
 
   function notifyNavDone(videoId) {
-    forcePlayUnmuted();
-    setTimeout(forcePlayUnmuted, 300);
-    setTimeout(forcePlayUnmuted, 850);
+    const tokenAtDone = navAttemptToken;
+    const safeWake = () => {
+      if (tokenAtDone !== navAttemptToken || window.__rsUserPaused) return;
+      forcePlayUnmuted();
+    };
+    safeWake();
+    setTimeout(safeWake, 250);
+    setTimeout(safeWake, 650);
+    setTimeout(safeWake, 1200);
+    setTimeout(safeWake, 1900);
     reportPlayerState(true);
     try {
       window.postMessage({ type: "RAWSHUFFLE_SPA_NAV_DONE", videoId }, window.location.origin);
@@ -589,7 +598,7 @@
         (!beforeNorm && !expectedNorm && Boolean(curNorm));
 
       if (curVid === videoId) {
-        if (!wokePlayer && (state === -1 || state === 2 || state === 5 || state === null)) {
+        if (!window.__rsUserPaused && (state === -1 || state === 2 || state === 5 || state === null)) {
           wokePlayer = true;
           forcePlayUnmuted();
         }
@@ -764,6 +773,19 @@
       },
       true
     );
+  }
+
+  // Recover playback if toggling fullscreen or Song/Video right around a skip causes Safari/YT Music to pause
+  if (window.location.hostname === "music.youtube.com") {
+    const onFullscreenToggle = () => {
+      if (window.__rsUserPaused) return;
+      if (Date.now() - lastYtmDispatchAt < 10000) {
+        setTimeout(forcePlayUnmuted, 180);
+        setTimeout(forcePlayUnmuted, 650);
+      }
+    };
+    document.addEventListener("fullscreenchange", onFullscreenToggle, true);
+    document.addEventListener("webkitfullscreenchange", onFullscreenToggle, true);
   }
 
   // Browser Back / Forward (popstate) recovery on YouTube Music
