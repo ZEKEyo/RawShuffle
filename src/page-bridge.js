@@ -1,19 +1,24 @@
 /**
  * RawShuffle Page Bridge (runs in YouTube / YT Music MAIN world at document_start)
- * 1. Triggers single clean native SPA navigation (ytd-app, ytm-app, ytmusic-app) with
- *    zero duplicate mid-load re-dispatches so video frames, album art thumbnails, titles,
- *    lyrics, and Song/Video toggles render natively without black screens or page reloads.
- * 2. Exposes synchronous window.__rawshuffleDirectNavigate for Userscript / iOS / Android builds so
- *    Safari keeps user-gesture autoplay unlocked.
- * 3. Hooks MediaSession.prototype.setActionHandler AND player.nextVideo/previousVideo so
- *    native YT Music controls, PiP, CarPlay/Bluetooth steering-wheel buttons, and media keys
- *    always route through RawShuffle.
- * 4. Heals genuinely stuck titles in-place without dispatching extra navigations or reloading.
- * 5. Suppresses YouTube Music's "Leave site?" beforeunload prompt during intentional skips.
+ * 1. Triggers clean native SPA navigation on YouTube & YouTube Music. On music.youtube.com,
+ *    uses a unique RDAMVM<videoId> watchEndpoint so ytmusic-app ALWAYS refreshes player-page
+ *    metadata, album artwork, ambient color, lyrics, and Song/Video counterpart controls
+ *    instead of freezing on a stale playlist queue item.
+ * 2. Preserves the user's explicit Song vs Video preference across skips:
+ *    - When Video is selected, plays Video if available (with Video highlighted), gracefully
+ *      shows Song (with Song highlighted & thumbnail) on audio-only tracks, and automatically
+ *      resumes Video on the next track that has one.
+ *    - When Song is explicitly selected, stays on Song until Video is explicitly pressed.
+ * 3. Guarantees Song/Video toggle highlight accuracy and provides a zero-black-screen
+ *    thumbnail fallback whenever audio is playing with no video stream and missing cover art.
+ * 4. Exposes synchronous window.__rawshuffleDirectNavigate so Safari keeps autoplay unlocked.
+ * 5. Hooks MediaSession.prototype.setActionHandler AND player.nextVideo/previousVideo.
  */
 (() => {
   if (window.__rawshuffleBridgeReady) return;
   window.__rawshuffleBridgeReady = true;
+
+  const AV_PREF_KEY = "rawshuffle_ytm_av_pref_v1";
 
   let rawshuffleActive = false;
   let suppressBeforeUnloadUntil = 0;
@@ -23,14 +28,32 @@
   let ytmCoalesceTimer = null;
   let lastYtmDispatchAt = 0;
   let ytmNavInFlight = false;
-  let lastYtmTarget = null; // { videoId, playlistId, index, title, artist, dispatchedAt }
-  const recentSkippedTitles = []; // Normalized titles of recently skipped tracks
+  let lastYtmTarget = null; // { videoId, playlistId, index, title, artist, thumbnail, musicVideoType, dispatchedAt }
+  const recentSkippedTitles = [];
   let driftMismatchStreak = 0;
   let lastAutoHealedKey = "";
   let popstateRecoveryTimer = null;
   let userTouchedYtmTabAt = 0;
   let userTouchedAvToggleAt = 0;
   let lastDesyncResyncAt = 0;
+  let avCounterpartSwapWindowUntil = 0;
+  let avCounterpartSourceVid = null;
+  let preferredAvMode = null; // "video" | "song" | null
+
+  try {
+    const savedPref = sessionStorage.getItem(AV_PREF_KEY);
+    if (savedPref === "video" || savedPref === "song") {
+      preferredAvMode = savedPref;
+    }
+  } catch (_) {}
+
+  function setPreferredAvMode(mode) {
+    if (mode !== "video" && mode !== "song") return;
+    preferredAvMode = mode;
+    try {
+      sessionStorage.setItem(AV_PREF_KEY, mode);
+    } catch (_) {}
+  }
 
   const INTERCEPTED_ACTIONS = new Set(["nexttrack", "previoustrack"]);
   const nativeHandlers = { nexttrack: null, previoustrack: null };
@@ -150,7 +173,6 @@
           "ytmusic-player-bar .content-info-wrapper .title",
           "ytmusic-player-bar .title"
         ];
-        // Prefer a currently visible title element first (works both expanded and minimized in mini-bar)
         let firstNonEmpty = "";
         for (const sel of selectors) {
           const el = document.querySelector(sel);
@@ -175,8 +197,7 @@
     }
   }
 
-  // Non-destructive in-place metadata patcher: updates frozen title & artist text without
-  // dispatching extra yt-navigate events or reloading the page (preserves video, thumbnail & autoplay).
+  // Non-destructive in-place metadata patcher for rare frozen title text
   function syncStuckYtmMetadataUi(targetTitle, targetArtist) {
     try {
       if (window.location.hostname !== "music.youtube.com") return false;
@@ -254,6 +275,233 @@
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // YouTube Music Song / Video Toggle & Fallback Artwork Helpers
+  // ---------------------------------------------------------------------------
+  function getYtmAvToggleState() {
+    try {
+      const toggle = document.querySelector("ytmusic-av-toggle");
+      if (!toggle) {
+        return {
+          exists: false,
+          toggle: null,
+          mode: null,
+          rawPlaybackMode: "",
+          toggleDisabled: true,
+          canSwitchToVideo: false,
+          canSwitchToSong: false,
+          videoBtn: null,
+          songBtn: null
+        };
+      }
+
+      const rawPlaybackMode = String(toggle.getAttribute("playback-mode") || toggle.playbackMode || "").toUpperCase();
+      const toggleDisabled =
+        toggle.hasAttribute("toggle-disabled") ||
+        toggle.getAttribute("aria-disabled") === "true" ||
+        Boolean(toggle.toggleDisabled);
+
+      const videoBtn =
+        toggle.querySelector(".video-button") ||
+        toggle.querySelector('button[aria-label="Video" i], [role="button"][aria-label="Video" i]');
+      const songBtn =
+        toggle.querySelector(".song-button") ||
+        toggle.querySelector('button[aria-label="Song" i], [role="button"][aria-label="Song" i]');
+
+      const isBtnDisabled = (btn) => {
+        if (!btn) return true;
+        return (
+          btn.disabled === true ||
+          btn.hasAttribute("disabled") ||
+          btn.getAttribute("aria-disabled") === "true" ||
+          btn.classList.contains("disabled")
+        );
+      };
+
+      const isBtnActive = (btn) => {
+        if (!btn) return false;
+        return (
+          btn.getAttribute("aria-pressed") === "true" ||
+          btn.getAttribute("aria-selected") === "true" ||
+          btn.hasAttribute("checked") ||
+          btn.hasAttribute("selected") ||
+          btn.classList.contains("selected") ||
+          btn.classList.contains("iron-selected")
+        );
+      };
+
+      let mode = null;
+      if (rawPlaybackMode.includes("OMV") || rawPlaybackMode.includes("VIDEO")) {
+        mode = "video";
+      } else if (rawPlaybackMode.includes("ATV") || rawPlaybackMode.includes("SONG")) {
+        mode = "song";
+      } else if (isBtnActive(videoBtn)) {
+        mode = "video";
+      } else if (isBtnActive(songBtn)) {
+        mode = "song";
+      }
+
+      const canSwitchToVideo = Boolean(
+        !toggleDisabled &&
+        videoBtn &&
+        !isBtnDisabled(videoBtn) &&
+        videoBtn.getBoundingClientRect().width > 0
+      );
+
+      const canSwitchToSong = Boolean(
+        !toggleDisabled &&
+        songBtn &&
+        !isBtnDisabled(songBtn) &&
+        songBtn.getBoundingClientRect().width > 0
+      );
+
+      return {
+        exists: true,
+        toggle,
+        mode,
+        rawPlaybackMode,
+        toggleDisabled,
+        canSwitchToVideo,
+        canSwitchToSong,
+        videoBtn,
+        songBtn
+      };
+    } catch (_) {
+      return {
+        exists: false,
+        toggle: null,
+        mode: null,
+        rawPlaybackMode: "",
+        toggleDisabled: true,
+        canSwitchToVideo: false,
+        canSwitchToSong: false,
+        videoBtn: null,
+        songBtn: null
+      };
+    }
+  }
+
+  function detectAvToggleButtonKind(path) {
+    let insideToggle = false;
+    let kind = null;
+    for (const n of path) {
+      if (!n || n.nodeType !== 1) continue;
+      const tag = (n.tagName || "").toLowerCase();
+      if (tag === "ytmusic-av-toggle") {
+        insideToggle = true;
+      }
+      const cls = n.classList;
+      const aria = (n.getAttribute?.("aria-label") || "").trim().toLowerCase();
+      const txt = (n.textContent || "").trim().toLowerCase();
+      if (!kind) {
+        if (cls?.contains("video-button") || aria === "video" || (tag === "button" && txt === "video")) {
+          kind = "video";
+        } else if (cls?.contains("song-button") || aria === "song" || (tag === "button" && txt === "song")) {
+          kind = "song";
+        }
+      }
+    }
+    if (insideToggle && kind) return kind;
+    if (insideToggle) return "unknown";
+    return null;
+  }
+
+  // Ensures <ytmusic-av-toggle> ALWAYS shows the active highlight pill (Song or Video)
+  function ensureAvToggleHighlight() {
+    try {
+      if (window.location.hostname !== "music.youtube.com") return;
+      const av = getYtmAvToggleState();
+      if (!av.exists || !av.toggle) return;
+
+      // Don't force highlight while the toggle is disabled mid-navigation before metadata arrives
+      const curTitle = getDisplayedTrackTitle();
+      if (!curTitle && av.toggleDisabled) return;
+
+      const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      const hasRealVideoFrames = Boolean(video && video.videoWidth > 0 && video.videoHeight > 0);
+      const attr = String(av.toggle.getAttribute("playback-mode") || "").toUpperCase();
+
+      if (attr !== "OMV_PREFERRED" && attr !== "ATV_PREFERRED") {
+        const inferred = hasRealVideoFrames ? "OMV_PREFERRED" : "ATV_PREFERRED";
+        av.toggle.setAttribute("playback-mode", inferred);
+        try {
+          if ("playbackMode" in av.toggle) av.toggle.playbackMode = inferred;
+        } catch (_) {}
+      } else if (hasRealVideoFrames && attr === "ATV_PREFERRED" && av.toggleDisabled) {
+        // Pure UGC video track whose toggle is disabled should highlight Video
+        av.toggle.setAttribute("playback-mode", "OMV_PREFERRED");
+      }
+    } catch (_) {}
+  }
+
+  function clearFallbackArtwork() {
+    try {
+      const existing = document.getElementById("rawshuffle-fallback-art");
+      if (existing) existing.remove();
+    } catch (_) {}
+  }
+
+  function hasVisibleNativeArtworkOrVideo() {
+    try {
+      const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      if (video && video.videoWidth > 0 && video.videoHeight > 0) {
+        const vr = video.getBoundingClientRect();
+        if (vr.width > 40 && vr.height > 40) return true;
+      }
+      const imgs = document.querySelectorAll(
+        "ytmusic-player #song-image img, ytmusic-player yt-img-shadow img, #song-image img"
+      );
+      for (const img of imgs) {
+        if (img.id === "rawshuffle-fallback-art") continue;
+        if (!img.complete || img.naturalWidth <= 0) continue;
+        const r = img.getBoundingClientRect();
+        if (r.width <= 40 || r.height <= 40) continue;
+        const cs = window.getComputedStyle(img);
+        if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity || "1") < 0.2) {
+          continue;
+        }
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  // Zero-Black-Screen Fallback: if a track is playing with no video stream and YT Music
+  // failed to paint its cover thumbnail, display the track's thumbnail cleanly inside ytmusic-player.
+  function ensureVisibleArtworkFallback(fallbackThumbUrl, curVid) {
+    try {
+      if (window.location.hostname !== "music.youtube.com") return;
+      if (hasVisibleNativeArtworkOrVideo()) {
+        clearFallbackArtwork();
+        return;
+      }
+      const playerHost = document.querySelector("ytmusic-player");
+      if (!playerHost) return;
+      const pr = playerHost.getBoundingClientRect();
+      if (pr.width < 60 || pr.height < 60) return;
+
+      const thumbUrl =
+        fallbackThumbUrl ||
+        (curVid && curVid.length === 11 ? `https://i.ytimg.com/vi/${curVid}/hqdefault.jpg` : "");
+      if (!thumbUrl) return;
+
+      let img = document.getElementById("rawshuffle-fallback-art");
+      if (!img) {
+        img = document.createElement("img");
+        img.id = "rawshuffle-fallback-art";
+        img.alt = "Track artwork";
+        img.style.cssText =
+          "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:8px;z-index:2;pointer-events:none;background:#0f172a;";
+        const cs = window.getComputedStyle(playerHost);
+        if (cs.position === "static") playerHost.style.position = "relative";
+        playerHost.appendChild(img);
+      }
+      if (img.src !== thumbUrl) {
+        img.src = thumbUrl;
+      }
+    } catch (_) {}
+  }
+
   function getYtmPlayerPageTabs() {
     try {
       const page = document.querySelector("ytmusic-player-page");
@@ -298,25 +546,6 @@
     } catch (_) {
       return false;
     }
-  }
-
-  function isSongVideoTogglePath(path) {
-    return path.some((n) => {
-      if (!n || n.nodeType !== 1) return false;
-      const tag = (n.tagName || "").toLowerCase();
-      if (tag === "ytmusic-av-toggle") return true;
-      const cls = n.classList;
-      if (cls?.contains("song-button") || cls?.contains("video-button") || cls?.contains("av-toggle")) {
-        return true;
-      }
-      const aria = (n.getAttribute?.("aria-label") || "").trim().toLowerCase();
-      if (aria === "song" || aria === "video") return true;
-      if ((tag === "button" || tag === "tp-yt-paper-button" || n.getAttribute?.("role") === "button") && n.closest?.("ytmusic-player-page")) {
-        const txt = (n.textContent || "").trim().toLowerCase();
-        if (txt === "song" || txt === "video") return true;
-      }
-      return false;
-    });
   }
 
   // Wrap player.nextVideo / player.previousVideo so YT Music's internal player bar & Polymer tap handlers
@@ -412,7 +641,6 @@
     forceUnmutePlayer();
     const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
     const state = getLivePlayerState();
-    // Never fight a player that is genuinely playing (1), or actively buffering (3) when not stalled-paused
     if (state === 1 && video && !video.paused) return;
     if (state === 3 && (!video || !video.paused || video.readyState < 2)) return;
     try {
@@ -434,11 +662,16 @@
     const vid = getLivePlayerVideoId();
     if (!force && vid === lastReportedVideoId) return;
     lastReportedVideoId = vid;
+    const sourceVideoId =
+      vid && avCounterpartSourceVid && Date.now() < avCounterpartSwapWindowUntil && vid !== avCounterpartSourceVid
+        ? avCounterpartSourceVid
+        : null;
     try {
       window.postMessage(
         {
           type: "RAWSHUFFLE_PLAYER_STATE",
-          videoId: vid
+          videoId: vid,
+          sourceVideoId
         },
         window.location.origin
       );
@@ -588,13 +821,36 @@
     } catch (_) {}
   }
 
-  function buildWatchEndpoint(videoId, playlistId, index) {
-    const url = `/watch?v=${encodeURIComponent(videoId)}&list=${encodeURIComponent(playlistId)}&index=${index}`;
+  function buildWatchEndpoint({
+    videoId,
+    playlistId,
+    index,
+    musicVideoType = "",
+    playlistSetVideoId = "",
+    watchParams = "",
+    useFreshMix = false
+  }) {
+    const effectiveList = useFreshMix ? `RDAMVM${videoId}` : playlistId;
+    const url = useFreshMix
+      ? `/watch?v=${encodeURIComponent(videoId)}&list=${encodeURIComponent(effectiveList)}`
+      : `/watch?v=${encodeURIComponent(videoId)}&list=${encodeURIComponent(effectiveList)}&index=${index}`;
+
     const watchEndpoint = {
       videoId,
-      playlistId,
-      index: Math.max(0, (index || 1) - 1)
+      playlistId: effectiveList
     };
+    if (!useFreshMix) {
+      watchEndpoint.index = Math.max(0, (index || 1) - 1);
+      if (playlistSetVideoId) watchEndpoint.playlistSetVideoId = playlistSetVideoId;
+      if (watchParams) watchEndpoint.params = watchParams;
+    }
+    if (musicVideoType) {
+      watchEndpoint.watchEndpointMusicSupportedConfigs = {
+        watchEndpointMusicConfig: {
+          musicVideoType
+        }
+      };
+    }
     return {
       url,
       endpoint: {
@@ -669,9 +925,43 @@
     }
   }
 
-  function executeYtmNavigation(ytmApp, { videoId, playlistId, index, title: expectedTitle, artist: expectedArtist }, myToken) {
-    const { url, endpoint } = buildWatchEndpoint(videoId, playlistId, index);
-    const fullUrl = `${window.location.origin}${url}`;
+  function executeYtmNavigation(ytmApp, payload, myToken) {
+    const {
+      videoId,
+      playlistId,
+      index,
+      title: expectedTitle,
+      artist: expectedArtist,
+      thumbnail: expectedThumb,
+      musicVideoType = "",
+      playlistSetVideoId = "",
+      watchParams = ""
+    } = payload;
+
+    // Use a unique RDAMVM<videoId> mix on YouTube Music (except private user uploads) so
+    // ytmusic-app ALWAYS performs a full fresh watchNext update for title, artwork, ambient glow,
+    // lyrics, and Song/Video counterpart controls — eliminating the frozen-player / black-box bug!
+    const isPrivateUpload = musicVideoType === "MUSIC_VIDEO_TYPE_PRIVATELY_OWNED_TRACK";
+    const primaryNav = buildWatchEndpoint({
+      videoId,
+      playlistId,
+      index,
+      musicVideoType,
+      playlistSetVideoId,
+      watchParams,
+      useFreshMix: !isPrivateUpload
+    });
+    const playlistFallbackNav = buildWatchEndpoint({
+      videoId,
+      playlistId,
+      index,
+      musicVideoType,
+      playlistSetVideoId,
+      watchParams,
+      useFreshMix: false
+    });
+    const fullUrl = `${window.location.origin}${playlistFallbackNav.url}`;
+
     const beforeHref = window.location.href;
     const beforeVid = getLivePlayerVideoId();
     const beforeTitle = getDisplayedTrackTitle();
@@ -681,18 +971,29 @@
     lastYtmDispatchAt = navStartedAt;
     ytmNavInFlight = true;
     driftMismatchStreak = 0;
+    clearFallbackArtwork();
     rememberSkippedTitle(beforeTitle);
+
+    // If user hasn't explicitly clicked Song or Video yet, seed preference from the current toggle
+    if (!preferredAvMode) {
+      const curAv = getYtmAvToggleState();
+      if (curAv.mode === "video" || curAv.mode === "song") {
+        setPreferredAvMode(curAv.mode);
+      }
+    }
+
     lastYtmTarget = {
       videoId,
       playlistId,
       index,
       title: expectedTitle || "",
       artist: expectedArtist || "",
+      thumbnail: expectedThumb || "",
+      musicVideoType,
       dispatchedAt: navStartedAt
     };
 
-    // 1. If the user is on the Lyrics (1) or Related (2/3) tab inside ytmusic-player-page,
-    //    exit to UP NEXT (0) synchronously BEFORE yt-navigate so Polymer binds fresh Lyrics cleanly.
+    // 1. If on Lyrics/Comments/Related tab, step to Up Next before yt-navigate so Polymer binds fresh tabs
     const savedTabIdx = getYtmSelectedTabIndex();
     if (savedTabIdx > 0) {
       selectYtmPlayerPageTab(0);
@@ -708,9 +1009,8 @@
       }
     } catch (_) {}
 
-    // 3. Dispatch ONE clean yt-navigate — NEVER double-dispatch while the track is loading,
-    //    and NEVER programmatically click Song/Video toggles!
-    dispatchPolymerNavigate(ytmApp, endpoint, false);
+    // 3. Dispatch ONE clean yt-navigate with unique RDAMVM<videoId> endpoint
+    dispatchPolymerNavigate(ytmApp, primaryNav.endpoint, false);
 
     const restoreLyricsTabIfAppropriate = () => {
       if (savedTabIdx <= 0) return;
@@ -722,13 +1022,130 @@
       }, 420);
     };
 
-    // 4. Poll cleanly until arrival & UI render settle — zero mid-load re-navigates, zero surprise reloads!
+    // 4. Explicit Song/Video Preference Enforcer + Highlight & Artwork Guarantee:
+    //    Runs ONLY AFTER ytmusic-player-page has finished loading the new track's fresh watchNext!
+    const applyPreferredAvMode = () => {
+      const wantMode = preferredAvMode;
+      let attempts = 0;
+      let clickedOnce = false;
+
+      const step = () => {
+        if (myToken !== navAttemptToken) return;
+        if (userTouchedAvToggleAt > navStartedAt) {
+          ensureAvToggleHighlight();
+          return;
+        }
+        attempts++;
+        const av = getYtmAvToggleState();
+        const curVidNow = getLivePlayerVideoId() || videoId;
+
+        if (av.exists) {
+          // Wait briefly if toggle is still mid-transition (disabled with no playback-mode yet)
+          if (av.toggleDisabled && !av.mode && attempts < 6) {
+            setTimeout(step, 220);
+            return;
+          }
+
+          if (!clickedOnce && wantMode === "video") {
+            if (av.mode === "video") {
+              ensureAvToggleHighlight();
+              setTimeout(() => {
+                if (myToken !== navAttemptToken) return;
+                ensureAvToggleHighlight();
+                ensureVisibleArtworkFallback(expectedThumb, getLivePlayerVideoId() || videoId);
+              }, 700);
+              return;
+            }
+            if (av.mode === "song" && av.canSwitchToVideo && av.videoBtn) {
+              clickedOnce = true;
+              avCounterpartSourceVid = videoId;
+              avCounterpartSwapWindowUntil = Date.now() + 5000;
+              try {
+                av.videoBtn.click();
+              } catch (_) {}
+              // Re-arm autoplay & verify Video highlight across the Song -> Video counterpart swap
+              setTimeout(() => {
+                if (myToken !== navAttemptToken) return;
+                ensureAvToggleHighlight();
+                if (!window.__rsUserPaused) forcePlayUnmuted();
+                reportPlayerState(true);
+              }, 320);
+              setTimeout(() => {
+                if (myToken !== navAttemptToken) return;
+                ensureAvToggleHighlight();
+                if (!window.__rsUserPaused) forcePlayUnmuted();
+                ensureVisibleArtworkFallback(expectedThumb, getLivePlayerVideoId() || videoId);
+              }, 1100);
+              return;
+            }
+            // Audio-only track (no video provided): stay cleanly on Song tab (highlighted!)
+            // WITHOUT changing preferredAvMode so the NEXT track with a video plays Video!
+            if (av.toggleDisabled) {
+              ensureAvToggleHighlight();
+              setTimeout(() => {
+                if (myToken !== navAttemptToken) return;
+                ensureAvToggleHighlight();
+                ensureVisibleArtworkFallback(expectedThumb, curVidNow);
+              }, 600);
+              return;
+            }
+          } else if (!clickedOnce && wantMode === "song") {
+            if (av.mode === "song") {
+              ensureAvToggleHighlight();
+              setTimeout(() => {
+                if (myToken !== navAttemptToken) return;
+                ensureAvToggleHighlight();
+                ensureVisibleArtworkFallback(expectedThumb, curVidNow);
+              }, 600);
+              return;
+            }
+            if (av.mode === "video" && av.canSwitchToSong && av.songBtn) {
+              clickedOnce = true;
+              avCounterpartSourceVid = videoId;
+              avCounterpartSwapWindowUntil = Date.now() + 5000;
+              try {
+                av.songBtn.click();
+              } catch (_) {}
+              setTimeout(() => {
+                if (myToken !== navAttemptToken) return;
+                ensureAvToggleHighlight();
+                if (!window.__rsUserPaused) forcePlayUnmuted();
+                reportPlayerState(true);
+              }, 320);
+              setTimeout(() => {
+                if (myToken !== navAttemptToken) return;
+                ensureAvToggleHighlight();
+                if (!window.__rsUserPaused) forcePlayUnmuted();
+                ensureVisibleArtworkFallback(expectedThumb, getLivePlayerVideoId() || videoId);
+              }, 1100);
+              return;
+            }
+            // Video-only UGC track: stays on Video cleanly while keeping preferredAvMode = "song"
+            if (av.toggleDisabled) {
+              ensureAvToggleHighlight();
+              return;
+            }
+          }
+        }
+
+        if (attempts < 7) {
+          setTimeout(step, 260);
+        } else {
+          ensureAvToggleHighlight();
+          ensureVisibleArtworkFallback(expectedThumb, curVidNow);
+        }
+      };
+
+      setTimeout(step, 180);
+    };
+
+    // 5. Poll cleanly until track arrival & UI metadata settle
     let elapsedMs = 0;
-    let retriedSpaOnce = false;
+    let retriedFallbackOnce = false;
 
     const pollYtm = () => {
       if (myToken !== navAttemptToken) return;
-      elapsedMs += 300;
+      elapsedMs += 280;
 
       const curHref = window.location.href;
       const curVid = getLivePlayerVideoId();
@@ -772,43 +1189,41 @@
         if (domTitleSynced && !isStuckOnOldTitle) {
           ytmNavInFlight = false;
           notifyNavDone(curVid || videoId, videoId);
+          applyPreferredAvMode();
           restoreLyricsTabIfAppropriate();
           return;
         }
-        // CRITICAL: Player/URL ALREADY switched! NEVER dispatch a second yt-navigate/ytmApp.navigate
-        // (doing so mid-load wipes <ytmusic-player>'s video frames & album art thumbnail to black!).
-        // Wait up to 3.0s for YouTube Music's own /next render; only patch title text in-place if still frozen.
-        if (elapsedMs >= 3000) {
+        if (elapsedMs >= 2800) {
           ytmNavInFlight = false;
           if (!domTitleSynced || isStuckOnOldTitle) {
             syncStuckYtmMetadataUi(expectedTitle || vdTitle, expectedArtist || getLivePlayerData()?.author || "");
           }
           notifyNavDone(curVid || videoId, videoId);
+          applyPreferredAvMode();
           restoreLyricsTabIfAppropriate();
           return;
         }
-        setTimeout(pollYtm, 300);
+        setTimeout(pollYtm, 280);
         return;
       }
 
-      // Neither videoId, URL, nor title has switched yet:
-      // Retry ONCE at 2.6s ONLY if the player isn't actively buffering/changing URL.
-      if (!retriedSpaOnce && !urlChanged && elapsedMs >= (state === 3 ? 3300 : 2600)) {
-        retriedSpaOnce = true;
+      // If RDAMVM didn't trigger arrival within 2.4s (e.g. restricted track), retry ONCE with playlist endpoint
+      if (!retriedFallbackOnce && !urlChanged && elapsedMs >= (state === 3 ? 3000 : 2400)) {
+        retriedFallbackOnce = true;
         selectYtmPlayerPageTab(0);
-        dispatchPolymerNavigate(ytmApp, endpoint, true);
-        setTimeout(pollYtm, 400);
+        dispatchPolymerNavigate(ytmApp, playlistFallbackNav.endpoint, true);
+        setTimeout(pollYtm, 380);
         return;
       }
 
-      if (elapsedMs >= 5400) {
+      if (elapsedMs >= 5200) {
         ytmNavInFlight = false;
-        // NEVER hard-reload if URL changed, videoId changed, title changed, OR audio is already playing!
         if (urlChanged || playerSwitchedToNewId || titleChangedFromBefore || isActivelyPlaying) {
           if (!domTitleSynced || isStuckOnOldTitle) {
             syncStuckYtmMetadataUi(expectedTitle || vdTitle, expectedArtist || getLivePlayerData()?.author || "");
           }
           notifyNavDone(curVid || videoId, videoId);
+          applyPreferredAvMode();
           restoreLyricsTabIfAppropriate();
           return;
         }
@@ -816,10 +1231,10 @@
         return;
       }
 
-      setTimeout(pollYtm, 300);
+      setTimeout(pollYtm, 280);
     };
 
-    setTimeout(pollYtm, 300);
+    setTimeout(pollYtm, 280);
   }
 
   function performNavigation(payload) {
@@ -827,7 +1242,7 @@
     const myToken = ++navAttemptToken;
     const isMusic = window.location.hostname === "music.youtube.com";
     const isMobile = window.location.hostname === "m.youtube.com";
-    const { url, endpoint } = buildWatchEndpoint(videoId, playlistId, index);
+    const { url, endpoint } = buildWatchEndpoint({ videoId, playlistId, index });
     const fullUrl = `${window.location.origin}${url}`;
     const beforeHref = window.location.href;
 
@@ -836,7 +1251,6 @@
       ytmCoalesceTimer = null;
     }
 
-    // Unmute immediately inside the user's tap gesture
     forceUnmutePlayer();
 
     if (isMusic) {
@@ -849,13 +1263,13 @@
         rememberSkippedTitle(lastYtmTarget.title);
       }
       const msSinceLast = Date.now() - lastYtmDispatchAt;
-      const shouldCoalesce = (ytmNavInFlight && msSinceLast < 1600) || msSinceLast < 1000;
+      const shouldCoalesce = (ytmNavInFlight && msSinceLast < 1400) || msSinceLast < 850;
       if (shouldCoalesce) {
         ytmCoalesceTimer = setTimeout(() => {
           ytmCoalesceTimer = null;
           if (myToken !== navAttemptToken) return;
           executeYtmNavigation(ytmApp, payload, myToken);
-        }, 380);
+        }, 320);
       } else {
         executeYtmNavigation(ytmApp, payload, myToken);
       }
@@ -907,16 +1321,33 @@
     }, 950);
   }
 
-  // Track trusted taps on Song/Video toggle & player-page tabs WITHOUT ever firing extra yt-navigate events!
+  // Capture explicit user taps on Song / Video toggle & player-page tabs!
   if (window.location.hostname === "music.youtube.com") {
     window.addEventListener(
       "click",
       (e) => {
         if (!e.isTrusted) return;
         const path = typeof e.composedPath === "function" ? e.composedPath() : [e.target];
-        if (isSongVideoTogglePath(path)) {
+        const toggleKind = detectAvToggleButtonKind(path);
+        if (toggleKind) {
           userTouchedAvToggleAt = Date.now();
           driftMismatchStreak = 0;
+          clearFallbackArtwork();
+          if (toggleKind === "video" || toggleKind === "song") {
+            setPreferredAvMode(toggleKind);
+          }
+          // Track counterpart videoId swap so #X/total stays anchored to the same playlist index!
+          avCounterpartSourceVid = lastYtmTarget?.videoId || getLivePlayerVideoId();
+          avCounterpartSwapWindowUntil = Date.now() + 5000;
+          setTimeout(() => {
+            ensureAvToggleHighlight();
+            if (!window.__rsUserPaused) forcePlayUnmuted();
+            reportPlayerState(true);
+          }, 420);
+          setTimeout(() => {
+            ensureAvToggleHighlight();
+            ensureVisibleArtworkFallback(lastYtmTarget?.thumbnail || "", getLivePlayerVideoId());
+          }, 1250);
           return;
         }
         const inPlayerPage = path.some((n) => {
@@ -930,11 +1361,15 @@
     );
   }
 
-  // Non-destructive Passive Drift Watchdog on YouTube Music:
-  // ONLY patches frozen text in-place when the visible title is provably stuck on a recently skipped
-  // old song — NEVER fires dispatchPolymerNavigate (which collapsed the player sheet on Song/Video switches!).
+  // Lightweight Non-Destructive Guard on YouTube Music:
+  // - Removes fallback artwork the instant real video frames or real cover art appear
+  // - Keeps Song/Video highlight pill visibly synced
+  // - Patches frozen text in-place ONLY if stuck on a recently skipped track (never navigates/reloads!)
   if (window.location.hostname === "music.youtube.com") {
     setInterval(() => {
+      if (hasVisibleNativeArtworkOrVideo()) {
+        clearFallbackArtwork();
+      }
       if (!rawshuffleActive) {
         driftMismatchStreak = 0;
         return;
@@ -943,19 +1378,26 @@
         driftMismatchStreak = 0;
         return;
       }
-      if (Date.now() - lastYtmDispatchAt < 2500) {
+      ensureAvToggleHighlight();
+
+      if (Date.now() - lastYtmDispatchAt < 2400) {
         driftMismatchStreak = 0;
         return;
       }
-      // Stay completely hands-off for 8 seconds after any Song/Video tap
-      if (Date.now() - userTouchedAvToggleAt < 8000) {
+      if (Date.now() - userTouchedAvToggleAt < 6000) {
         driftMismatchStreak = 0;
         return;
       }
-      if (Date.now() - lastDesyncResyncAt < 4500) return;
 
       const vd = getLivePlayerData();
       const curVid = vd?.video_id;
+      const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      if (curVid && video && !video.paused && video.readyState >= 2) {
+        ensureVisibleArtworkFallback(lastYtmTarget?.thumbnail || "", curVid);
+      }
+
+      if (Date.now() - lastDesyncResyncAt < 4500) return;
+
       const vdTitle = (vd?.title || "").trim();
       const barTitle = getDisplayedTrackTitle();
       if (!curVid || curVid.length !== 11 || !vdTitle || !barTitle) {
@@ -972,8 +1414,6 @@
         return;
       }
 
-      // Only act if the displayed title is provably one of our recently skipped old tracks
-      // (ignores normal ATV vs OMV title phrasing differences like "(Official Music Video)")
       if (!isRecentlySkippedTitle(barTitle, vdTitle)) {
         driftMismatchStreak = 0;
         return;
@@ -1008,7 +1448,7 @@
     document.addEventListener("webkitfullscreenchange", onFullscreenToggle, true);
   }
 
-  // Browser Back / Forward (popstate) recovery on YouTube Music — skips during Song/Video toggles or active skips
+  // Browser Back / Forward (popstate) recovery on YouTube Music
   window.addEventListener("popstate", () => {
     if (window.location.hostname !== "music.youtube.com") return;
     if (Date.now() - userTouchedAvToggleAt < 4000 || ytmNavInFlight || Date.now() - lastYtmDispatchAt < 3500) {
@@ -1031,7 +1471,12 @@
           const ytmApp = document.querySelector("ytmusic-app");
           if (ytmApp) {
             selectYtmPlayerPageTab(0);
-            const { endpoint } = buildWatchEndpoint(urlVid, urlList, urlIdx);
+            const { endpoint } = buildWatchEndpoint({
+              videoId: urlVid,
+              playlistId: urlList,
+              index: urlIdx,
+              useFreshMix: !urlList.startsWith("RDAMVM")
+            });
             dispatchPolymerNavigate(ytmApp, endpoint, false);
             setTimeout(forcePlayUnmuted, 450);
           }

@@ -1,8 +1,10 @@
 (() => {
   const api = typeof browser !== "undefined" ? browser : chrome;
 
-  const SESSION_KEY_PREFIX = "rawshuffle_state_v8_";
+  const SESSION_KEY_PREFIX = "rawshuffle_state_v9_";
   const AUTOPLAY_FLAG_KEY = "rawshuffle_force_autoplay";
+  const YTM_ACTIVE_PL_KEY = "rawshuffle_ytm_active_pl_v1";
+  const YTM_OWNED_MIX_KEY = "rawshuffle_ytm_owned_mix_v1";
   const BAR_POS_KEY = `rawshuffle_bar_pos_v1_${window.location.hostname}`;
   const BAR_COLLAPSED_KEY = `rawshuffle_bar_collapsed_v1_${window.location.hostname}`;
 
@@ -40,7 +42,18 @@
   let pendingAutoplay = null; // { videoId, beforeVid, startedAt, expiresAt, navConfirmed }
   let autoplayWatchdogTimer = null;
   let navFallbackTimer = null;
-  const pairedVideoIdMap = new Map(); // resolved OMV videoId -> playlist ATV videoId
+  const pairedVideoIdMap = new Map(); // resolved OMV/counterpart videoId -> playlist source videoId
+  const ownedYtmMixIds = new Set();
+  let ytmSourcePlaylistId = null;
+  try {
+    ytmSourcePlaylistId = sessionStorage.getItem(YTM_ACTIVE_PL_KEY) || null;
+    const savedMix = sessionStorage.getItem(YTM_OWNED_MIX_KEY);
+    if (savedMix) ownedYtmMixIds.add(savedMix);
+  } catch (_) {}
+
+  function isAutoMixPlaylistId(pid) {
+    return typeof pid === "string" && (pid.startsWith("RDAMVM") || pid.startsWith("RDAMPL"));
+  }
 
   try {
     isBarCollapsed = localStorage.getItem(BAR_COLLAPSED_KEY) === "1";
@@ -116,7 +129,29 @@
   function getPlaylistIdFromUrl(urlStr = window.location.href) {
     try {
       const u = new URL(urlStr);
-      return u.searchParams.get("list");
+      const rawList = u.searchParams.get("list");
+      if (isYouTubeMusic) {
+        if (rawList && !isAutoMixPlaylistId(rawList)) {
+          ytmSourcePlaylistId = rawList;
+          try {
+            sessionStorage.setItem(YTM_ACTIVE_PL_KEY, rawList);
+          } catch (_) {}
+          return rawList;
+        }
+        if (u.pathname === "/watch" && ytmSourcePlaylistId) {
+          const isOwnedMix = Boolean(rawList && ownedYtmMixIds.has(rawList));
+          if (isOwnedMix || (!rawList && (settings.enabled || currentPlaylistId === ytmSourcePlaylistId))) {
+            return ytmSourcePlaylistId;
+          }
+          if (rawList && isAutoMixPlaylistId(rawList) && (settings.enabled || currentPlaylistId === ytmSourcePlaylistId)) {
+            return ytmSourcePlaylistId;
+          }
+        }
+        if (u.pathname !== "/watch" && !rawList) {
+          return null;
+        }
+      }
+      return rawList;
     } catch {
       return null;
     }
@@ -522,12 +557,29 @@
     }
     const col2 = extractTextNode(cols[2]?.musicResponsiveListItemFlexColumnRenderer?.text);
 
+    const thumbs =
+      mr.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails ||
+      mr.thumbnail?.thumbnails ||
+      [];
+    const bestThumb = Array.isArray(thumbs) && thumbs.length > 0
+      ? (thumbs[thumbs.length - 1]?.url || thumbs[0]?.url || "")
+      : "";
+    const musicVideoType =
+      playWatch?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType || "";
+    const playlistSetVideoId =
+      playWatch?.playlistSetVideoId || mr.playlistItemData?.playlistSetVideoId || "";
+    const watchParams = playWatch?.params || "";
+
     return {
       videoId: vid,
       title: col0 || findFirstTitleInItem(mr) || "Untitled",
       artist: cleanYouTubeArtistName(artist),
       channel: artist,
-      album: col2 || ""
+      album: col2 || "",
+      thumbnail: bestThumb,
+      musicVideoType,
+      playlistSetVideoId,
+      watchParams
     };
   }
 
@@ -1273,12 +1325,26 @@
     livePlayerVideoId = track.videoId;
     renderUI();
 
+    if (isYouTubeMusic && currentPlaylistId && !isAutoMixPlaylistId(currentPlaylistId)) {
+      ytmSourcePlaylistId = currentPlaylistId;
+      const mixId = `RDAMVM${track.videoId}`;
+      ownedYtmMixIds.add(mixId);
+      try {
+        sessionStorage.setItem(YTM_ACTIVE_PL_KEY, currentPlaylistId);
+        sessionStorage.setItem(YTM_OWNED_MIX_KEY, mixId);
+      } catch (_) {}
+    }
+
     const navPayload = {
       videoId: track.videoId,
       playlistId: currentPlaylistId,
       index: track.index,
       title: track.title || "",
-      artist: track.artist || track.channel || ""
+      artist: track.artist || track.channel || "",
+      thumbnail: track.thumbnail || `https://i.ytimg.com/vi/${track.videoId}/hqdefault.jpg`,
+      musicVideoType: track.musicVideoType || "",
+      playlistSetVideoId: track.playlistSetVideoId || "",
+      watchParams: track.watchParams || ""
     };
 
     injectPageBridge();
@@ -2062,6 +2128,9 @@
 
       if (data.type === "RAWSHUFFLE_PLAYER_STATE") {
         const nextVid = data.videoId || null;
+        if (nextVid && data.sourceVideoId && nextVid !== data.sourceVideoId) {
+          pairedVideoIdMap.set(nextVid, data.sourceVideoId);
+        }
         if (nextVid && pendingAutoplay && pendingAutoplay.beforeVid && nextVid !== pendingAutoplay.beforeVid) {
           pendingAutoplay.navConfirmed = true;
         }
