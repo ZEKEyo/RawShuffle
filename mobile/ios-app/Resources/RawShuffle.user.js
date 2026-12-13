@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RawShuffle — True Random YouTube & YT Music Playlist Shuffle
 // @namespace    https://github.com/ZEKEyo/RawShuffle
-// @version      1.3.8
+// @version      1.3.9
 // @description  True unbiased CSPRNG random shuffle for YouTube & YouTube Music playlists of any size (Safari YT Music autoplay & SPA sync, Play/Pause bar, PiP).
 // @author       Ezekiel Motz (ZEKEyo)
 // @match        https://www.youtube.com/*
@@ -154,6 +154,8 @@
   let avCounterpartSwapWindowUntil = 0;
   let avCounterpartSourceVid = null;
   let preferredAvMode = null; // "video" | "song" | null
+  let activeAvObserver = null;
+  let avAppliedForToken = -1;
 
   try {
     const savedPref = sessionStorage.getItem(AV_PREF_KEY);
@@ -509,9 +511,9 @@
       const aria = (n.getAttribute?.("aria-label") || "").trim().toLowerCase();
       const txt = (n.textContent || "").trim().toLowerCase();
       if (!kind) {
-        if (cls?.contains("video-button") || aria === "video" || (tag === "button" && txt === "video")) {
+        if (cls?.contains("video-button") || aria === "video" || txt === "video") {
           kind = "video";
-        } else if (cls?.contains("song-button") || aria === "song" || (tag === "button" && txt === "song")) {
+        } else if (cls?.contains("song-button") || aria === "song" || txt === "song") {
           kind = "song";
         }
       }
@@ -1137,121 +1139,154 @@
       }, 420);
     };
 
-    // 4. Explicit Song/Video Preference Enforcer + Highlight & Artwork Guarantee:
-    //    Runs ONLY AFTER ytmusic-player-page has finished loading the new track's fresh watchNext!
+    // 4. Explicit Song/Video Preference Enforcer + MutationObserver + Highlight & Artwork Guarantee:
+    //    NEVER exits early while <ytmusic-av-toggle> is still toggle-disabled from an earlier
+    //    audio-only track or mid-hydration! Watches the toggle attributes directly so the instant
+    //    YouTube Music enables Video/Song for the new track, it switches immediately.
+    const disconnectAvObserver = () => {
+      if (activeAvObserver) {
+        try { activeAvObserver.disconnect(); } catch (_) {}
+        activeAvObserver = null;
+      }
+    };
+
     const applyPreferredAvMode = () => {
+      disconnectAvObserver();
       const wantMode = preferredAvMode;
       let attempts = 0;
-      let clickedOnce = false;
+      let clickCount = 0;
+      let settled = false;
+      const startedApplyAt = Date.now();
 
-      const step = () => {
-        if (myToken !== navAttemptToken) return;
-        if (userTouchedAvToggleAt > navStartedAt) {
-          ensureAvToggleHighlight();
-          return;
-        }
-        attempts++;
-        const av = getYtmAvToggleState();
+      const finish = (didSwitch = false) => {
+        if (settled) return;
+        settled = true;
+        disconnectAvObserver();
+        if (didSwitch) avAppliedForToken = myToken;
         const curVidNow = getLivePlayerVideoId() || videoId;
+        ensureAvToggleHighlight();
+        setTimeout(() => {
+          if (myToken !== navAttemptToken) return;
+          ensureAvToggleHighlight();
+          if (!window.__rsUserPaused) forcePlayUnmuted();
+          ensureVisibleArtworkFallback(expectedThumb, getLivePlayerVideoId() || curVidNow);
+        }, didSwitch ? 950 : 500);
+      };
 
-        if (av.exists) {
-          // Wait briefly if toggle is still mid-transition (disabled with no playback-mode yet)
-          if (av.toggleDisabled && !av.mode && attempts < 6) {
-            setTimeout(step, 220);
+      const triggerCounterpartClick = (btn) => {
+        clickCount++;
+        avAppliedForToken = myToken;
+        avCounterpartSourceVid = videoId;
+        avCounterpartSwapWindowUntil = Date.now() + 6000;
+        try {
+          btn.click();
+        } catch (_) {}
+        // Wake autoplay & verify the toggle actually transitioned (retry once if Polymer dropped the click)
+        setTimeout(() => {
+          if (myToken !== navAttemptToken) return;
+          ensureAvToggleHighlight();
+          if (!window.__rsUserPaused) forcePlayUnmuted();
+          reportPlayerState(true);
+        }, 280);
+        setTimeout(() => {
+          if (myToken !== navAttemptToken || userTouchedAvToggleAt > navStartedAt) return;
+          const postAv = getYtmAvToggleState();
+          if (clickCount < 2 && wantMode === "video" && postAv.mode === "song" && postAv.canSwitchToVideo && postAv.videoBtn) {
+            triggerCounterpartClick(postAv.videoBtn);
             return;
           }
+          if (clickCount < 2 && wantMode === "song" && postAv.mode === "video" && postAv.canSwitchToSong && postAv.songBtn) {
+            triggerCounterpartClick(postAv.songBtn);
+            return;
+          }
+          finish(true);
+        }, 620);
+      };
 
-          if (!clickedOnce && wantMode === "video") {
-            if (av.mode === "video") {
-              ensureAvToggleHighlight();
-              setTimeout(() => {
-                if (myToken !== navAttemptToken) return;
-                ensureAvToggleHighlight();
-                ensureVisibleArtworkFallback(expectedThumb, getLivePlayerVideoId() || videoId);
-              }, 700);
+      const checkNow = (fromObserver = false) => {
+        if (settled || myToken !== navAttemptToken) {
+          disconnectAvObserver();
+          return;
+        }
+        if (userTouchedAvToggleAt > navStartedAt) {
+          finish(true);
+          return;
+        }
+        if (!fromObserver) attempts++;
+
+        const av = getYtmAvToggleState();
+        const elapsedSinceApply = Date.now() - startedApplyAt;
+
+        if (av.exists) {
+          // Attach a live MutationObserver once so we catch toggle-disabled removal with 0ms delay!
+          if (!activeAvObserver && av.toggle && typeof MutationObserver !== "undefined") {
+            try {
+              activeAvObserver = new MutationObserver(() => {
+                if (!settled && myToken === navAttemptToken) {
+                  checkNow(true);
+                }
+              });
+              activeAvObserver.observe(av.toggle, {
+                attributes: true,
+                subtree: true,
+                attributeFilter: ["toggle-disabled", "disabled", "aria-disabled", "playback-mode", "aria-pressed", "class"]
+              });
+            } catch (_) {}
+          }
+
+          if (wantMode === "video") {
+            if (av.mode === "video" && !av.toggleDisabled) {
+              finish(true);
               return;
             }
-            if (av.mode === "song" && av.canSwitchToVideo && av.videoBtn) {
-              clickedOnce = true;
-              avCounterpartSourceVid = videoId;
-              avCounterpartSwapWindowUntil = Date.now() + 5000;
-              try {
-                av.videoBtn.click();
-              } catch (_) {}
-              // Re-arm autoplay & verify Video highlight across the Song -> Video counterpart swap
-              setTimeout(() => {
-                if (myToken !== navAttemptToken) return;
-                ensureAvToggleHighlight();
-                if (!window.__rsUserPaused) forcePlayUnmuted();
-                reportPlayerState(true);
-              }, 320);
-              setTimeout(() => {
-                if (myToken !== navAttemptToken) return;
-                ensureAvToggleHighlight();
-                if (!window.__rsUserPaused) forcePlayUnmuted();
-                ensureVisibleArtworkFallback(expectedThumb, getLivePlayerVideoId() || videoId);
-              }, 1100);
+            if (av.canSwitchToVideo && av.videoBtn && av.mode !== "video" && clickCount === 0) {
+              triggerCounterpartClick(av.videoBtn);
               return;
             }
-            // Audio-only track (no video provided): stay cleanly on Song tab (highlighted!)
-            // WITHOUT changing preferredAvMode so the NEXT track with a video plays Video!
+            // If toggle is STILL disabled (e.g. previous audio-only track or mid-load hydration),
+            // KEEP WAITING up to 3.2s instead of exiting on attempt #1!
             if (av.toggleDisabled) {
-              ensureAvToggleHighlight();
-              setTimeout(() => {
-                if (myToken !== navAttemptToken) return;
-                ensureAvToggleHighlight();
-                ensureVisibleArtworkFallback(expectedThumb, curVidNow);
-              }, 600);
+              if (elapsedSinceApply < 3200 && attempts < 14) {
+                if (!fromObserver) setTimeout(() => checkNow(false), 240);
+                return;
+              }
+              // Confirmed genuinely audio-only (or video-only): keep preferredAvMode intact!
+              finish(false);
               return;
             }
-          } else if (!clickedOnce && wantMode === "song") {
-            if (av.mode === "song") {
-              ensureAvToggleHighlight();
-              setTimeout(() => {
-                if (myToken !== navAttemptToken) return;
-                ensureAvToggleHighlight();
-                ensureVisibleArtworkFallback(expectedThumb, curVidNow);
-              }, 600);
+          } else if (wantMode === "song") {
+            if (av.mode === "song" && !av.toggleDisabled) {
+              finish(true);
               return;
             }
-            if (av.mode === "video" && av.canSwitchToSong && av.songBtn) {
-              clickedOnce = true;
-              avCounterpartSourceVid = videoId;
-              avCounterpartSwapWindowUntil = Date.now() + 5000;
-              try {
-                av.songBtn.click();
-              } catch (_) {}
-              setTimeout(() => {
-                if (myToken !== navAttemptToken) return;
-                ensureAvToggleHighlight();
-                if (!window.__rsUserPaused) forcePlayUnmuted();
-                reportPlayerState(true);
-              }, 320);
-              setTimeout(() => {
-                if (myToken !== navAttemptToken) return;
-                ensureAvToggleHighlight();
-                if (!window.__rsUserPaused) forcePlayUnmuted();
-                ensureVisibleArtworkFallback(expectedThumb, getLivePlayerVideoId() || videoId);
-              }, 1100);
+            if (av.canSwitchToSong && av.songBtn && av.mode !== "song" && clickCount === 0) {
+              triggerCounterpartClick(av.songBtn);
               return;
             }
-            // Video-only UGC track: stays on Video cleanly while keeping preferredAvMode = "song"
             if (av.toggleDisabled) {
-              ensureAvToggleHighlight();
+              if (elapsedSinceApply < 3200 && attempts < 14) {
+                if (!fromObserver) setTimeout(() => checkNow(false), 240);
+                return;
+              }
+              finish(false);
               return;
             }
+          } else {
+            finish(false);
+            return;
           }
         }
 
-        if (attempts < 7) {
-          setTimeout(step, 260);
-        } else {
-          ensureAvToggleHighlight();
-          ensureVisibleArtworkFallback(expectedThumb, curVidNow);
+        if (!fromObserver) {
+          if (elapsedSinceApply < 3200 && attempts < 14) {
+            setTimeout(() => checkNow(false), 240);
+          } else {
+            finish(false);
+          }
         }
       };
 
-      setTimeout(step, 180);
+      setTimeout(() => checkNow(false), 120);
     };
 
     // 5. Poll cleanly until track arrival & UI metadata settle
@@ -1365,6 +1400,10 @@
       clearTimeout(ytmCoalesceTimer);
       ytmCoalesceTimer = null;
     }
+    if (activeAvObserver) {
+      try { activeAvObserver.disconnect(); } catch (_) {}
+      activeAvObserver = null;
+    }
 
     forceUnmutePlayer();
 
@@ -1447,6 +1486,11 @@
         if (toggleKind) {
           userTouchedAvToggleAt = Date.now();
           driftMismatchStreak = 0;
+          avAppliedForToken = navAttemptToken;
+          if (activeAvObserver) {
+            try { activeAvObserver.disconnect(); } catch (_) {}
+            activeAvObserver = null;
+          }
           clearFallbackArtwork();
           if (toggleKind === "video" || toggleKind === "song") {
             setPreferredAvMode(toggleKind);
@@ -1495,7 +1539,44 @@
       }
       ensureAvToggleHighlight();
 
-      if (Date.now() - lastYtmDispatchAt < 2400) {
+      // Late-hydration safety net: if cellular latency enabled Video/Song >3.2s after skip,
+      // honor the user's explicit preference once without fighting manual taps!
+      const msSinceDispatch = Date.now() - lastYtmDispatchAt;
+      if (
+        preferredAvMode &&
+        avAppliedForToken !== navAttemptToken &&
+        msSinceDispatch >= 1500 &&
+        msSinceDispatch <= 7500 &&
+        userTouchedAvToggleAt < lastYtmDispatchAt
+      ) {
+        const avLate = getYtmAvToggleState();
+        if (preferredAvMode === "video" && avLate.mode === "song" && avLate.canSwitchToVideo && avLate.videoBtn) {
+          avAppliedForToken = navAttemptToken;
+          avCounterpartSourceVid = lastYtmTarget?.videoId || getLivePlayerVideoId();
+          avCounterpartSwapWindowUntil = Date.now() + 5000;
+          try { avLate.videoBtn.click(); } catch (_) {}
+          setTimeout(() => {
+            ensureAvToggleHighlight();
+            if (!window.__rsUserPaused) forcePlayUnmuted();
+            reportPlayerState(true);
+          }, 350);
+          return;
+        }
+        if (preferredAvMode === "song" && avLate.mode === "video" && avLate.canSwitchToSong && avLate.songBtn) {
+          avAppliedForToken = navAttemptToken;
+          avCounterpartSourceVid = lastYtmTarget?.videoId || getLivePlayerVideoId();
+          avCounterpartSwapWindowUntil = Date.now() + 5000;
+          try { avLate.songBtn.click(); } catch (_) {}
+          setTimeout(() => {
+            ensureAvToggleHighlight();
+            if (!window.__rsUserPaused) forcePlayUnmuted();
+            reportPlayerState(true);
+          }, 350);
+          return;
+        }
+      }
+
+      if (msSinceDispatch < 2400) {
         driftMismatchStreak = 0;
         return;
       }
@@ -3833,7 +3914,7 @@
       if (raw.startsWith("{")) {
         const parsed = JSON.parse(raw);
         if (parsed?.ts && Date.now() - parsed.ts <= 15000) {
-          return { videoId: parsed.videoId || null, ts: parsed.ts };
+          return { videoId: parsed.videoId || null, ts: parsed.ts, fromReload: Boolean(parsed.fromReload) };
         }
         sessionStorage.removeItem(AUTOPLAY_FLAG_KEY);
         return null;
@@ -3845,6 +3926,37 @@
       sessionStorage.removeItem(AUTOPLAY_FLAG_KEY);
     } catch (_) {}
     return null;
+  }
+
+  let reloadGestureUnlockArmed = false;
+  function armOneShotSafariGestureResume() {
+    if (reloadGestureUnlockArmed) return;
+    reloadGestureUnlockArmed = true;
+    const onFirstTap = (e) => {
+      if (!e.isTrusted) return;
+      reloadGestureUnlockArmed = false;
+      window.removeEventListener("touchend", onFirstTap, true);
+      window.removeEventListener("pointerdown", onFirstTap, true);
+      // Do not override if the user explicitly tapped Pause or a RawShuffle skip button
+      if (matchControlInEventPath(e, "pause")) return;
+      const path = typeof e.composedPath === "function" ? e.composedPath() : [e.target];
+      if (path.some((n) => n && n.id === "rawshuffle-bar")) return;
+      if (window.__rsUserPaused) return;
+      ensureUnmuted();
+      const v = findBestVideoForPiP() || document.querySelector("video.html5-main-video") || document.querySelector("video");
+      if (v && v.paused && !v.ended) {
+        try { window.postMessage({ type: "RAWSHUFFLE_FORCE_PLAY" }, window.location.origin); } catch (_) {}
+        v.play().catch(() => {});
+      }
+    };
+    window.addEventListener("touchend", onFirstTap, true);
+    window.addEventListener("pointerdown", onFirstTap, true);
+    setTimeout(() => {
+      if (!reloadGestureUnlockArmed) return;
+      reloadGestureUnlockArmed = false;
+      window.removeEventListener("touchend", onFirstTap, true);
+      window.removeEventListener("pointerdown", onFirstTap, true);
+    }, 30000);
   }
 
   function clearPendingAutoplay() {
@@ -3873,7 +3985,8 @@
         beforeVid: null,
         startedAt: saved.ts,
         expiresAt: Math.max(Date.now() + 6000, saved.ts + 9500),
-        navConfirmed: true
+        navConfirmed: true,
+        fromReload: Boolean(saved.fromReload)
       };
     }
 
@@ -3958,9 +4071,12 @@
                     return;
                   }
                 }
-                if (err?.name === "NotAllowedError" && !showedBlockedHint && attempts >= 5) {
+                if (err?.name === "NotAllowedError" && !showedBlockedHint && attempts >= 4) {
                   showedBlockedHint = true;
-                  showToast("Safari paused autoplay — tap Play once to unlock playback.");
+                  armOneShotSafariGestureResume();
+                  if (!pendingAutoplay?.fromReload) {
+                    showToast("Safari paused autoplay — tap once to unlock playback.");
+                  }
                 }
               });
             }
@@ -4642,7 +4758,7 @@
 
     const footer = document.createElement("div");
     footer.className = "rs-search-footer";
-    footer.textContent = `RawShuffle v1.3.8 · ${lastEntropySource} · ${formatNumber(playlistTracks.length)} tracks loaded`;
+    footer.textContent = `RawShuffle v1.3.9 · ${lastEntropySource} · ${formatNumber(playlistTracks.length)} tracks loaded`;
 
     modal.appendChild(body);
     modal.appendChild(footer);
@@ -5002,6 +5118,21 @@
         handlePageChange();
       }, 420);
     });
+
+    const persistPlayingStateBeforeReload = () => {
+      try {
+        if (!settings.enabled || window.__rsUserPaused) return;
+        const v = findBestVideoForPiP() || document.querySelector("video.html5-main-video") || document.querySelector("video");
+        if (v && !v.paused && !v.ended) {
+          sessionStorage.setItem(
+            AUTOPLAY_FLAG_KEY,
+            JSON.stringify({ ts: Date.now(), videoId: getActiveVideoId() || null, fromReload: true })
+          );
+        }
+      } catch (_) {}
+    };
+    window.addEventListener("beforeunload", persistPlayingStateBeforeReload);
+    window.addEventListener("pagehide", persistPlayingStateBeforeReload);
 
     window.addEventListener("pageshow", (e) => {
       if (e.persisted) {

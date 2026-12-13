@@ -1742,7 +1742,7 @@
       if (raw.startsWith("{")) {
         const parsed = JSON.parse(raw);
         if (parsed?.ts && Date.now() - parsed.ts <= 15000) {
-          return { videoId: parsed.videoId || null, ts: parsed.ts };
+          return { videoId: parsed.videoId || null, ts: parsed.ts, fromReload: Boolean(parsed.fromReload) };
         }
         sessionStorage.removeItem(AUTOPLAY_FLAG_KEY);
         return null;
@@ -1754,6 +1754,37 @@
       sessionStorage.removeItem(AUTOPLAY_FLAG_KEY);
     } catch (_) {}
     return null;
+  }
+
+  let reloadGestureUnlockArmed = false;
+  function armOneShotSafariGestureResume() {
+    if (reloadGestureUnlockArmed) return;
+    reloadGestureUnlockArmed = true;
+    const onFirstTap = (e) => {
+      if (!e.isTrusted) return;
+      reloadGestureUnlockArmed = false;
+      window.removeEventListener("touchend", onFirstTap, true);
+      window.removeEventListener("pointerdown", onFirstTap, true);
+      // Do not override if the user explicitly tapped Pause or a RawShuffle skip button
+      if (matchControlInEventPath(e, "pause")) return;
+      const path = typeof e.composedPath === "function" ? e.composedPath() : [e.target];
+      if (path.some((n) => n && n.id === "rawshuffle-bar")) return;
+      if (window.__rsUserPaused) return;
+      ensureUnmuted();
+      const v = findBestVideoForPiP() || document.querySelector("video.html5-main-video") || document.querySelector("video");
+      if (v && v.paused && !v.ended) {
+        try { window.postMessage({ type: "RAWSHUFFLE_FORCE_PLAY" }, window.location.origin); } catch (_) {}
+        v.play().catch(() => {});
+      }
+    };
+    window.addEventListener("touchend", onFirstTap, true);
+    window.addEventListener("pointerdown", onFirstTap, true);
+    setTimeout(() => {
+      if (!reloadGestureUnlockArmed) return;
+      reloadGestureUnlockArmed = false;
+      window.removeEventListener("touchend", onFirstTap, true);
+      window.removeEventListener("pointerdown", onFirstTap, true);
+    }, 30000);
   }
 
   function clearPendingAutoplay() {
@@ -1782,7 +1813,8 @@
         beforeVid: null,
         startedAt: saved.ts,
         expiresAt: Math.max(Date.now() + 6000, saved.ts + 9500),
-        navConfirmed: true
+        navConfirmed: true,
+        fromReload: Boolean(saved.fromReload)
       };
     }
 
@@ -1867,9 +1899,12 @@
                     return;
                   }
                 }
-                if (err?.name === "NotAllowedError" && !showedBlockedHint && attempts >= 5) {
+                if (err?.name === "NotAllowedError" && !showedBlockedHint && attempts >= 4) {
                   showedBlockedHint = true;
-                  showToast("Safari paused autoplay — tap Play once to unlock playback.");
+                  armOneShotSafariGestureResume();
+                  if (!pendingAutoplay?.fromReload) {
+                    showToast("Safari paused autoplay — tap once to unlock playback.");
+                  }
                 }
               });
             }
@@ -2744,6 +2779,21 @@
         handlePageChange();
       }, 420);
     });
+
+    const persistPlayingStateBeforeReload = () => {
+      try {
+        if (!settings.enabled || window.__rsUserPaused) return;
+        const v = findBestVideoForPiP() || document.querySelector("video.html5-main-video") || document.querySelector("video");
+        if (v && !v.paused && !v.ended) {
+          sessionStorage.setItem(
+            AUTOPLAY_FLAG_KEY,
+            JSON.stringify({ ts: Date.now(), videoId: getActiveVideoId() || null, fromReload: true })
+          );
+        }
+      } catch (_) {}
+    };
+    window.addEventListener("beforeunload", persistPlayingStateBeforeReload);
+    window.addEventListener("pagehide", persistPlayingStateBeforeReload);
 
     window.addEventListener("pageshow", (e) => {
       if (e.persisted) {
