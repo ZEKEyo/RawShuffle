@@ -43,6 +43,8 @@
   let avVerifiedForToken = -1;
   let avSwitchAttemptsForToken = 0;
   let avLastSwitchAttemptAt = 0;
+  let userManualSeekAt = 0;
+  let startZeroGuard = null; // { token, targetVid, beforeVid, startedAt, expiresAt, seeksDone }
 
   try {
     const savedPref = sessionStorage.getItem(AV_PREF_KEY);
@@ -690,6 +692,126 @@
     } catch (_) {}
   }
 
+  function forceSeekToZero() {
+    try {
+      const p = getLivePlayer();
+      if (p && typeof p.seekTo === "function") {
+        p.seekTo(0, true);
+      }
+    } catch (_) {}
+    try {
+      const v = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      if (v && Number.isFinite(v.currentTime) && v.currentTime > 0.25) {
+        v.currentTime = 0;
+      }
+    } catch (_) {}
+  }
+
+  function armStartZeroGuard(token, targetVid, beforeVid) {
+    const now = Date.now();
+    startZeroGuard = {
+      token,
+      targetVid,
+      beforeVid: beforeVid || null,
+      startedAt: now,
+      expiresAt: now + 7500,
+      seeksDone: 0
+    };
+  }
+
+  // Snaps watch-history / resumed mid-song timestamps back to 0:00 after a RawShuffle skip,
+  // while staying completely hands-off if the user manually scrubbed or manually toggled Song/Video!
+  function enforceStartZeroIfNeeded() {
+    if (!startZeroGuard) return false;
+    const g = startZeroGuard;
+    const now = Date.now();
+    if (g.token !== navAttemptToken || now > g.expiresAt || g.seeksDone >= 3) {
+      startZeroGuard = null;
+      return false;
+    }
+    if (userManualSeekAt > g.startedAt || userTouchedAvToggleAt > g.startedAt) {
+      startZeroGuard = null;
+      return false;
+    }
+
+    const curVid = getLivePlayerVideoId();
+    const onNewTrack =
+      (curVid && curVid === g.targetVid) ||
+      (curVid && g.beforeVid && curVid !== g.beforeVid) ||
+      window.location.href.includes(`v=${g.targetVid}`) ||
+      now - g.startedAt >= 1200;
+    if (!onNewTrack) return false;
+
+    const v = document.querySelector("video.html5-main-video") || document.querySelector("video");
+    const p = getLivePlayer();
+    let curTime = 0;
+    try {
+      if (v && Number.isFinite(v.currentTime)) curTime = v.currentTime;
+      else if (p && typeof p.getCurrentTime === "function") curTime = Number(p.getCurrentTime()) || 0;
+    } catch (_) {}
+
+    const hasMetadata = Boolean((v && v.readyState >= 1) || (p && typeof p.getDuration === "function" && (p.getDuration() || 0) > 0));
+    if (hasMetadata && curTime > 2.2) {
+      g.seeksDone++;
+      forceSeekToZero();
+      return true;
+    }
+    return false;
+  }
+
+  // Detect manual scrubbing or seek hotkeys so startZeroGuard never fights user seeks
+  function isSeekControlEvent(e) {
+    const path = typeof e.composedPath === "function" ? e.composedPath() : [e.target];
+    for (const n of path) {
+      if (!n || n.nodeType !== 1) continue;
+      const tag = (n.tagName || "").toLowerCase();
+      const id = (n.id || "").toLowerCase();
+      const cls = n.classList;
+      if (
+        tag === "tp-yt-paper-slider" ||
+        id === "progress-bar" ||
+        id === "sliderbar" ||
+        cls?.contains("ytp-progress-bar") ||
+        cls?.contains("ytp-progress-bar-container") ||
+        cls?.contains("progress-bar") ||
+        cls?.contains("ytp-scrubber-button") ||
+        n.getAttribute?.("role") === "slider" ||
+        (tag === "input" && n.type === "range")
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  ["pointerdown", "touchstart", "mousedown"].forEach((evtName) => {
+    window.addEventListener(
+      evtName,
+      (e) => {
+        if (!e.isTrusted) return;
+        if (isSeekControlEvent(e)) {
+          userManualSeekAt = Date.now();
+          startZeroGuard = null;
+        }
+      },
+      true
+    );
+  });
+
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (!e.isTrusted) return;
+      const tag = (e.target?.tagName || "").toLowerCase();
+      if (tag === "input" || tag === "textarea" || e.target?.isContentEditable) return;
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "j" || e.key === "l" || /^[0-9]$/.test(e.key)) {
+        userManualSeekAt = Date.now();
+        startZeroGuard = null;
+      }
+    },
+    true
+  );
+
   function reportPlayerState(force = false) {
     hookLivePlayerMethods();
     const vid = getLivePlayerVideoId();
@@ -772,6 +894,20 @@
         }
         return origSetActionHandler.call(this, action, wrappedHandlers[action]);
       }
+      if ((action === "pause" || action === "play") && typeof handler === "function") {
+        const observedHandler = function rawshuffleObservedPlayPause(details) {
+          try {
+            if (action === "pause") {
+              window.__rsUserPaused = true;
+              window.__rsLastUserPauseAt = Date.now();
+            } else if (action === "play") {
+              window.__rsUserPaused = false;
+            }
+          } catch (_) {}
+          return handler.call(this, details);
+        };
+        return origSetActionHandler.call(this, action, observedHandler);
+      }
       return origSetActionHandler.call(this, action, handler);
     };
   }
@@ -834,6 +970,7 @@
     const tokenAtDone = navAttemptToken;
     const safeWake = () => {
       if (tokenAtDone !== navAttemptToken || window.__rsUserPaused) return;
+      enforceStartZeroIfNeeded();
       forcePlayUnmuted();
     };
     safeWake();
@@ -1006,6 +1143,7 @@
     lastYtmDispatchAt = navStartedAt;
     ytmNavInFlight = true;
     driftMismatchStreak = 0;
+    armStartZeroGuard(myToken, videoId, beforeVid);
     clearFallbackArtwork();
     rememberSkippedTitle(beforeTitle);
 
@@ -1107,6 +1245,7 @@
         setTimeout(() => {
           if (myToken !== navAttemptToken) return;
           ensureAvToggleHighlight();
+          enforceStartZeroIfNeeded();
           if (!window.__rsUserPaused) forcePlayUnmuted();
           reportPlayerState(true);
         }, 280);
@@ -1259,6 +1398,7 @@
         (playerSwitchedToNewId && (playerVdMatchesExpected || titleChangedFromBefore || !isStuckOnOldTitle));
 
       if (arrivedAtTarget) {
+        enforceStartZeroIfNeeded();
         if (!window.__rsUserPaused && (state === -1 || state === 2 || state === 5 || state === null)) {
           forcePlayUnmuted();
         }
@@ -1365,6 +1505,7 @@
     }
 
     if (isMobile) {
+      armStartZeroGuard(myToken, videoId, getLivePlayerVideoId());
       const ytmMobileApp = document.querySelector("ytm-app");
       if (ytmMobileApp) {
         dispatchPolymerNavigate(ytmMobileApp, endpoint, false);
@@ -1390,6 +1531,7 @@
       return;
     }
 
+    armStartZeroGuard(myToken, videoId, getLivePlayerVideoId());
     const ytdApp = document.querySelector("ytd-app");
     if (!ytdApp) {
       safeLocationNavigate(fullUrl);
@@ -1657,6 +1799,16 @@
 
     if (data.type === "RAWSHUFFLE_FORCE_PLAY") {
       forcePlayUnmuted();
+      return;
+    }
+
+    if (data.type === "RAWSHUFFLE_SEEK_ZERO") {
+      if (!enforceStartZeroIfNeeded()) {
+        // Direct request from content.js when already verified on target track
+        if (Date.now() - userManualSeekAt > 1500 && Date.now() - userTouchedAvToggleAt > 1500) {
+          forceSeekToZero();
+        }
+      }
       return;
     }
 

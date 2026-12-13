@@ -39,7 +39,8 @@
   let lastPopupDismissAt = 0;
   let lastNavStartedAt = 0;
   let lastUserPauseAt = 0;
-  let pendingAutoplay = null; // { videoId, beforeVid, startedAt, expiresAt, navConfirmed }
+  let lastManualSeekAt = 0;
+  let pendingAutoplay = null; // { videoId, beforeVid, startedAt, expiresAt, navConfirmed, seeksDone }
   let autoplayWatchdogTimer = null;
   let navFallbackTimer = null;
   const pairedVideoIdMap = new Map(); // resolved OMV/counterpart videoId -> playlist source videoId
@@ -1977,6 +1978,31 @@
     playNextRandomTrack();
   }
 
+  function isUserPausedRecently() {
+    const bridgePauseAt = typeof window.__rsLastUserPauseAt === "number" ? window.__rsLastUserPauseAt : 0;
+    const latestPause = Math.max(lastUserPauseAt, bridgePauseAt);
+    return Boolean(window.__rsUserPaused) || Date.now() - latestPause <= 900;
+  }
+
+  function enforceTrackStartZeroOnVideo(video) {
+    if (!settings.enabled || !video || !pendingAutoplay) return;
+    if (pendingAutoplay.fromReload) return;
+    if (!pendingAutoplay.navConfirmed) return;
+    if (Date.now() > pendingAutoplay.expiresAt) return;
+    if (Date.now() - lastManualSeekAt < 2500) return;
+    if ((pendingAutoplay.seeksDone || 0) >= 3) return;
+    if (video.readyState < 1 || !Number.isFinite(video.currentTime)) return;
+    if (video.currentTime > 2.2) {
+      pendingAutoplay.seeksDone = (pendingAutoplay.seeksDone || 0) + 1;
+      try {
+        video.currentTime = 0;
+      } catch (_) {}
+      try {
+        window.postMessage({ type: "RAWSHUFFLE_SEEK_ZERO" }, window.location.origin);
+      } catch (_) {}
+    }
+  }
+
   function attachVideoListeners() {
     const video = findBestVideoForPiP() || document.querySelector("video.html5-main-video") || document.querySelector("video");
     if (!video) return;
@@ -2017,54 +2043,75 @@
       }
     });
 
+    video.addEventListener("loadedmetadata", () => {
+      if (pendingAutoplay && Date.now() - pendingAutoplay.startedAt > 120) {
+        pendingAutoplay.navConfirmed = true;
+      }
+      enforceTrackStartZeroOnVideo(video);
+    });
+
     video.addEventListener("loadeddata", () => {
       if (pendingAutoplay && Date.now() - pendingAutoplay.startedAt > 120) {
         pendingAutoplay.navConfirmed = true;
       }
+      enforceTrackStartZeroOnVideo(video);
       if (settings.enabled && Date.now() - lastNavCompletedAt < 8000) {
         ensureUnmuted();
-        if (video.paused && !window.__rsUserPaused) {
+        if (video.paused && !isUserPausedRecently()) {
           video.play().catch(() => {});
         }
       }
     });
 
     video.addEventListener("canplay", () => {
-      if (settings.enabled && Date.now() - lastNavCompletedAt < 8000 && video.paused && !window.__rsUserPaused) {
+      enforceTrackStartZeroOnVideo(video);
+      if (settings.enabled && Date.now() - lastNavCompletedAt < 8000 && video.paused && !isUserPausedRecently()) {
         ensureUnmuted();
         video.play().catch(() => {});
       }
     });
 
+    video.addEventListener("playing", () => {
+      enforceTrackStartZeroOnVideo(video);
+    });
+
+    video.addEventListener("seeked", () => {
+      // Catch delayed server-side watch-history seek that fires right after track starts!
+      enforceTrackStartZeroOnVideo(video);
+    });
+
     video.addEventListener("pause", () => {
       syncBarPlayPauseIcon();
       syncNativeNowPlaying();
-      // Catch involuntary pauses caused by YouTube Music Song<->Video, Fullscreen, or Lyrics transitions
-      // right after a RawShuffle skip (strictly skipped if the user manually tapped Pause!)
+
+      const inSkipAutoplayWindow = Boolean(
+        settings.enabled && pendingAutoplay && Date.now() < pendingAutoplay.expiresAt
+      );
+      const lastBgAt = typeof window.__rsLastBgEventAt === "number" ? window.__rsLastBgEventAt : 0;
+      const inBackgroundPauseWindow = Boolean(
+        lastBgAt > 0 && Date.now() - lastBgAt < 2500 && !isVideoInPiP(video)
+      );
+
+      // Catch involuntary pauses from:
+      // 1) Song<->Video, Fullscreen, or Lyrics transitions right after a skip
+      // 2) Backgrounding / Home Screen exit when the user did NOT tap Pause
       if (
-        settings.enabled &&
-        pendingAutoplay &&
-        Date.now() < pendingAutoplay.expiresAt &&
-        !window.__rsUserPaused &&
-        Date.now() - lastUserPauseAt > 900 &&
+        (inSkipAutoplayWindow || inBackgroundPauseWindow) &&
+        !isUserPausedRecently() &&
         !video.ended
       ) {
-        setTimeout(() => {
-          if (
-            !window.__rsUserPaused &&
-            Date.now() - lastUserPauseAt > 900 &&
-            pendingAutoplay &&
-            Date.now() < pendingAutoplay.expiresAt &&
-            video.paused &&
-            !video.ended
-          ) {
+        const retryDelays = inBackgroundPauseWindow ? [60, 260, 680] : [160];
+        retryDelays.forEach((delayMs) => {
+          setTimeout(() => {
+            if (isUserPausedRecently() || !video.paused || video.ended) return;
+            if (!inBackgroundPauseWindow && (!pendingAutoplay || Date.now() > pendingAutoplay.expiresAt)) return;
             ensureUnmuted();
             try {
               window.postMessage({ type: "RAWSHUFFLE_FORCE_PLAY" }, window.location.origin);
             } catch (_) {}
             video.play().catch(() => {});
-          }
-        }, 160);
+          }, delayMs);
+        });
       }
     });
 
@@ -2125,6 +2172,36 @@
   }
 
   function interceptYouTubePlayerButtons() {
+    ["pointerdown", "touchstart", "mousedown"].forEach((evtName) => {
+      window.addEventListener(
+        evtName,
+        (e) => {
+          if (!e.isTrusted) return;
+          const path = typeof e.composedPath === "function" ? e.composedPath() : [e.target];
+          for (const n of path) {
+            if (!n || n.nodeType !== 1) continue;
+            const tag = (n.tagName || "").toLowerCase();
+            const id = (n.id || "").toLowerCase();
+            const cls = n.classList;
+            if (
+              tag === "tp-yt-paper-slider" ||
+              id === "progress-bar" ||
+              id === "sliderbar" ||
+              cls?.contains("ytp-progress-bar") ||
+              cls?.contains("ytp-progress-bar-container") ||
+              cls?.contains("progress-bar") ||
+              n.getAttribute?.("role") === "slider" ||
+              (tag === "input" && n.type === "range")
+            ) {
+              lastManualSeekAt = Date.now();
+              break;
+            }
+          }
+        },
+        true
+      );
+    });
+
     window.addEventListener(
       "click",
       (e) => {

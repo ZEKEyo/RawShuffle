@@ -50,10 +50,16 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
             Object.defineProperty(document, 'hidden', { get: () => false, configurable: true });
             Object.defineProperty(document, 'webkitHidden', { get: () => false, configurable: true });
             Object.defineProperty(document, 'visibilityState', { get: () => 'visible', configurable: true });
-            const stopEvt = (e) => e.stopImmediatePropagation();
+            const stopEvt = (e) => {
+              window.__rsLastBgEventAt = Date.now();
+              e.stopImmediatePropagation();
+            };
             document.addEventListener('visibilitychange', stopEvt, true);
+            document.addEventListener('webkitvisibilitychange', stopEvt, true);
             window.addEventListener('visibilitychange', stopEvt, true);
+            window.addEventListener('webkitvisibilitychange', stopEvt, true);
             window.addEventListener('pagehide', stopEvt, true);
+            document.addEventListener('freeze', stopEvt, true);
           } catch (_) {}
         })();
         """
@@ -114,18 +120,19 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
         ) { [weak self] _ in
             guard let self = self else { return }
             self.endBackgroundTaskIfNeeded()
-            // Hold a brief background assertion (~2.2s) so WebKit does not freeze JS before
+            BackgroundAudioManager.shared.ensureActive()
+            // Hold a brief background assertion (~3.0s) so WebKit does not freeze JS before
             // we can resume inline video tracks that iOS auto-paused on Home Screen exit.
             self.bgTaskId = UIApplication.shared.beginBackgroundTask(withName: "RawShuffleBgResume") { [weak self] in
                 self?.endBackgroundTaskIfNeeded()
             }
-            let delays: [Double] = [0.25, 0.75, 1.4]
+            let delays: [Double] = [0.1, 0.35, 0.85, 1.5, 2.3]
             for d in delays {
                 DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
                     self?.evalJS("window.__rawshuffleMobileControl?.resumeIfSystemPaused();")
                 }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
                 self?.endBackgroundTaskIfNeeded()
             }
         }
