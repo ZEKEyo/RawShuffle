@@ -27,9 +27,9 @@ Every GitHub Release automatically builds and attaches all **9 platform assets**
 
 | Platform | Supported Services | How to Install | Highlights |
 | :--- | :--- | :--- | :--- |
-| **Chrome, Brave, Vivaldi, Opera** *(Desktop & Vivaldi Android)* | YouTube, YT Music, Spotify Web *(opt-in)* | **[Chrome Web Store](https://chromewebstore.google.com/detail/kpgjodgagibnijgjbedbfpnmddijijdh)** | Built-in global hotkeys (`Ctrl+Shift+7`–`0`) + optional Windows helper for `Alt+F5`–`F8`. |
-| **Microsoft Edge** *(Desktop & Android)* | YouTube, YT Music, Spotify Web *(opt-in)* | **[Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/rawshuffle-%E2%80%94-true-random-/ifnjccbiadefmpkbdlihamcfdpahbhcm)** | Built-in global hotkeys (`Ctrl+Shift+7`–`0`) + optional Windows helper for `Alt+F5`–`F8`. |
-| **Mozilla Firefox** *(Desktop & Android)* | YouTube, YT Music, Spotify Web *(opt-in)* | **[Firefox Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/rawshuffle/)** | Auto-pinned to toolbar; pairs great with uBlock Origin on Firefox Android; optional Windows helper for unfocused desktop hotkeys. |
+| **Chrome, Brave, Vivaldi, Opera** *(Desktop & Vivaldi Android)* | YouTube, YT Music, Spotify Web *(opt-in)* | **[Chrome Web Store](https://chromewebstore.google.com/detail/kpgjodgagibnijgjbedbfpnmddijijdh)** | Universal keyboard & mouse hotkeys in-tab + built-in global `Ctrl+Shift+7`–`0` + optional Windows helper for global keyboard & mouse combos. |
+| **Microsoft Edge** *(Desktop & Android)* | YouTube, YT Music, Spotify Web *(opt-in)* | **[Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/rawshuffle-%E2%80%94-true-random-/ifnjccbiadefmpkbdlihamcfdpahbhcm)** | Universal keyboard & mouse hotkeys in-tab + built-in global `Ctrl+Shift+7`–`0` + optional Windows helper for global keyboard & mouse combos. |
+| **Mozilla Firefox** *(Desktop & Android)* | YouTube, YT Music, Spotify Web *(opt-in)* | **[Firefox Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/rawshuffle/)** | Auto-pinned to toolbar; universal keyboard & mouse hotkeys in-tab; pairs great with uBlock Origin on Firefox Android; optional Windows helper for unfocused desktop keyboard & mouse combos. |
 | **Android Standalone App** *(Android 8.0+)* | YouTube, YT Music, Spotify Web *(Widevine DRM)* | Download **[`RawShuffle-Android.apk`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffle-Android.apk)** *(or track via [Obtainium](https://github.com/ImranR98/Obtainium))* | Direct install, never expires. Background audio, Lock Screen/Bluetooth/Android Auto controls, native PiP, and in-app sign-in. See [`mobile/android-app/`](mobile/android-app/). |
 | **iOS Safari Userscript** *(Easiest for iOS)* | YouTube, YT Music, Spotify Web | Install **[Userscripts](https://apps.apple.com/us/app/userscripts/id1463298887)** → drop in **[`RawShuffle.user.js`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffle.user.js)** | 0 SideStore slots, never expires. SPA unmuted autoplay, sticky Song/Video toggle, 0:00 track start, 1-tap Miniplayer (`⧉`), and compact movable bar. |
 | **iOS LiveContainer App** *(0 App Extensions)* | YouTube, YT Music, Spotify *(Connect)* | Download **[`RawShuffle-LiveContainer.ipa`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffle-LiveContainer.ipa)** → import into **[LiveContainer](https://github.com/LiveContainer/LiveContainer)** | 0 extra SideStore slots. Keeps sign-in in-app, background audio, PiP, and CarPlay/Lock Screen controls. *(Note: iOS `WKWebView` lacks Widevine DRM, so the Spotify tab works for full indexing, search & Spotify Connect.)* See [`mobile/ios-app/`](mobile/ios-app/). |
@@ -44,6 +44,7 @@ Every GitHub Release automatically builds and attaches all **9 platform assets**
 - **True Unbiased Randomness:** Uses hardware Web Crypto CSPRNG (`crypto.getRandomValues`) with rejection sampling so every other track has an exact `1 / (N - 1)` probability, never repeating back-to-back.
 - **Smooth YouTube Music Experience:** Preserves your explicit **Song / Video** tab preference across skips (gracefully falling back to Song on audio-only tracks and returning to Video on the next video track), enforces clean `0:00` track starts, and avoids full page reloads so Safari autoplay stays unlocked.
 - **Instant Playlist Search (`🔍`):** Filter 100% of loaded songs locally by title, artist, channel, album, or `#number` (`↑`/`↓`/`Enter`/`Esc`) without triggering site shortcuts while typing.
+- **Universal Keyboard & Mouse Hotkeys:** Click **Edit Keybinds** in the popup to record almost any combination of keyboard keys and mouse buttons (`Alt+Mouse4`, `Ctrl+Mouse5`, `MiddleClick`, `Mouse4+Mouse5`, `Numpad+`, `F1`–`F24`, single keys, or in-tab wheel chords), with an exclusive YouTube/Spotify target switch and an optional zero-hook Windows helper for unfocused/in-game use.
 - **Movable & Collapsible Bar + Live Controls (`⏮ ⏸ ⏭`):** Draggable (`⋮⋮`) and collapsible (`—`) floating bar on YouTube Music, Spotify Web, and mobile (optional floating mode on desktop YouTube), plus full Media Session & PiP Miniplayer support.
 - **Manual-Pick History:** Clicking any track manually inserts it into shuffle history so **Previous** and **Next** step cleanly through both random skips and manual picks.
 - **Auto-Disable Native Shuffle & Blocking Popups:** Automatically disables native YouTube Shuffle and Spotify Smart Shuffle, and auto-confirms *"I understand and wish to proceed"* / *"Continue watching?"* prompts.
@@ -55,15 +56,15 @@ Every GitHub Release automatically builds and attaches all **9 platform assets**
 ## Universal Keyboard & Mouse Hotkeys (`Alt+F5`–`F8`, `Alt+Mouse4`, `MiddleClick`, etc.)
 Want to skip or pause YouTube or Spotify Web while your browser is minimized or while playing a full-screen game?
 
-| Browser | Built-in Unfocused Hotkeys (No Download) | Need the Windows Helper? |
+| Browser | Without Windows Helper | Need the Windows Helper? |
 | :--- | :--- | :--- |
-| **Chrome / Edge / Brave / Vivaldi** | **Yes** — `Ctrl+Shift+7` (Prev), `Ctrl+Shift+8` (Pause), `Ctrl+Shift+9` (Next), `Ctrl+Shift+0` (Toggle) work unfocused out of the box (customizable at `chrome://extensions/shortcuts`). | **Optional.** Only needed if you want `Alt+F5`–`Alt+F8` (or other `F1`–`F12` keys) globally. |
-| **Firefox** | **No** — Firefox restricts extension shortcuts to the active window. | **Yes**, if you want hotkeys to work while Firefox is minimized or unfocused. |
+| **Chrome / Edge / Brave / Vivaldi** | Custom keyboard & mouse combos work inside media tabs, plus `Ctrl+Shift+7`–`0` work unfocused out of the box. | **Optional.** Install it if you want mouse buttons, keyboard+mouse chords (`Alt+Mouse4`, `MiddleClick`, `Mouse4+Mouse5`), `Alt+F5`–`F8`, Numpad, or single keys globally while minimized or gaming. |
+| **Firefox** | Custom keyboard & mouse combos work inside media tabs (and standard shortcuts work while Firefox is active). | **Yes**, if you want keyboard or mouse hotkeys to work while Firefox is minimized or unfocused. |
 
 ### 3-Step Setup (No Admin Required)
 1. **Download & Unzip** [`rawshuffle-windows-companion.zip`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip) from [Releases](https://github.com/ZEKEyo/RawShuffle/releases/latest) (or use the `companion/` folder).
 2. **Double-click `Install-Windows-Hotkeys.bat`** — installs cleanly to `%LOCALAPPDATA%\RawShuffle-Hotkeys` and registers Chrome, Edge, Brave, and Firefox under `HKCU` (zero admin rights needed).
-3. Open the **RawShuffle** popup and flip **Windows Background Hotkeys** **ON** (click **Edit Keybinds** anytime to customize).
+3. Open the **RawShuffle** popup, flip **Windows Background Hotkeys** **ON**, and click **Edit Keybinds** to record any keyboard + mouse combo (syncs live with no restart).
 
 ### Security Summary
 Every file in [`companion/`](companion/) is readable plain text using only Python 3's standard library:

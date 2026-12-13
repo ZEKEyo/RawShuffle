@@ -9,7 +9,7 @@ $InstallDir = Join-Path $env:LOCALAPPDATA "RawShuffle-Hotkeys"
 
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host "  RawShuffle: Windows Background Hotkeys Setup" -ForegroundColor Cyan
-Write-Host "  Enables Alt+F5 (Prev), Alt+F6 (Pause), Alt+F7 (Next)" -ForegroundColor Gray
+Write-Host "  Enables custom keyboard & mouse hotkeys (Alt+F5..F8, Alt+Mouse4, MiddleClick)" -ForegroundColor Gray
 Write-Host "  anywhere on Windows (even while minimized or gaming)" -ForegroundColor Gray
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host ""
@@ -157,5 +157,5 @@ Write-Host ""
 Write-Host "  Next step:" -ForegroundColor Green
 Write-Host "  1. Click the RawShuffle icon in your browser toolbar." -ForegroundColor White
 Write-Host "  2. Turn ON 'Windows Background Hotkeys' and click Allow." -ForegroundColor White
-Write-Host "  3. Try Alt+F5 (Prev), Alt+F6 (Pause), Alt+F7 (Next)!" -ForegroundColor White
+Write-Host "  3. Try Alt+F5..F8 or click Edit Keybinds to record any keyboard + mouse combo!" -ForegroundColor White
 Write-Host "============================================================" -ForegroundColor Green

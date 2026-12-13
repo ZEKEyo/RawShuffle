@@ -1191,10 +1191,18 @@
   }
 
   function attachBarDrag(handle, bar) {
+    let lastTapTs = 0;
     handle.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
+      const now = Date.now();
+      if (now - lastTapTs < 320) {
+        lastTapTs = 0;
+        resetBarPosition(true);
+        return;
+      }
+      lastTapTs = now;
 
       const rect = bar.getBoundingClientRect();
       const offsetX = e.clientX - rect.left;

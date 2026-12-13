@@ -1,6 +1,6 @@
 # RawShuffle for iOS — LiveContainer Standalone App (`mobile/ios-app`)
 
-A lightweight, native SwiftUI `WKWebView` player for **YouTube**, **YouTube Music**, and **Spotify Web** with **RawShuffle v1.4.1** built in—designed for **[LiveContainer](https://github.com/LiveContainer/LiveContainer)** with **0 App Extensions (`.appex`)** and **0 extra SideStore App IDs**.
+A lightweight, native SwiftUI `WKWebView` player for **YouTube**, **YouTube Music**, and **Spotify Web** with **RawShuffle v1.4.2** built in—designed for **[LiveContainer](https://github.com/LiveContainer/LiveContainer)** with **0 App Extensions (`.appex`)** and **0 extra SideStore App IDs**.
 
 ## Features
 - **Works inside LiveContainer on a Free Apple ID:** Zero app extensions, so it imports and launches cleanly inside LiveContainer without consuming SideStore's 3-app / 10-App-ID limit.

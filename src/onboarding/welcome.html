@@ -62,28 +62,33 @@
 <body>
   <div class="card">
     <h1>Welcome to RawShuffle</h1>
-    <p>True unbiased random shuffle for YouTube and Spotify Web playlists of any size—no 50-song limit, no algorithm bias, instant playlist search, and seamless song switching.</p>
+    <p>True unbiased random shuffle for YouTube, YouTube Music, and optional Spotify Web playlists of any size—no 50–200 song cap, no algorithm bias, instant playlist search, and universal keyboard &amp; mouse hotkeys.</p>
 
     <div class="step">
       <h2>1. Pin RawShuffle to your Toolbar</h2>
       <p><strong>Firefox:</strong> Automatically pinned to your toolbar when installed.</p>
-      <p><strong>Chrome / Edge / Brave:</strong> Click the <strong>Extensions puzzle icon (🧩)</strong> in the top-right corner of your browser, then click the <strong>Pin (📌)</strong> icon next to <strong>RawShuffle</strong>.</p>
-      <p class="tip">When active on any playlist, you will see <strong>✓ RawShuffle is Active</strong> right inside YouTube's playlist header.</p>
+      <p><strong>Chrome / Edge / Brave / Vivaldi:</strong> Click the <strong>Extensions puzzle icon (🧩)</strong> in the top-right corner of your browser, then click the <strong>Pin (📌)</strong> icon next to <strong>RawShuffle</strong>.</p>
+      <p class="tip">When active on any playlist, you will see the <strong>✓ RawShuffle</strong> status bar on YouTube, YouTube Music, or Spotify Web.</p>
     </div>
 
     <div class="step">
-      <h2>2. Built-in Keyboard Shortcuts</h2>
-      <p><strong>Chrome / Edge / Brave (works even when minimized):</strong> <kbd>Ctrl+Shift+7</kbd> (Previous), <kbd>Ctrl+Shift+8</kbd> (Play/Pause), <kbd>Ctrl+Shift+9</kbd> (Next), <kbd>Ctrl+Shift+0</kbd> (Toggle). Change them anytime at <code>chrome://extensions/shortcuts</code>.</p>
-      <p><strong>Firefox (works while Firefox is focused):</strong> <kbd>Alt+F5</kbd> (Previous), <kbd>Alt+F6</kbd> (Play/Pause), <kbd>Alt+F7</kbd> (Next).</p>
+      <h2>2. Universal Keyboard &amp; Mouse Hotkeys</h2>
+      <p>Click <strong>Edit Keybinds</strong> inside the RawShuffle popup to record almost <strong>any combination of keyboard keys and mouse buttons</strong> for Previous, Play/Pause, Next Random, and Toggle Shuffle—no download needed for in-tab use:</p>
+      <ul>
+        <li><strong>Mouse buttons &amp; chords:</strong> <kbd>Mouse4</kbd>, <kbd>Mouse5</kbd>, <kbd>MiddleClick</kbd>, <kbd>Alt+Mouse4</kbd>, <kbd>Ctrl+Mouse5</kbd>, <kbd>Mouse4+Mouse5</kbd>, <kbd>Shift+RightClick</kbd>, or <kbd>Alt+WheelUp</kbd> / <kbd>Alt+WheelDown</kbd> (in-tab).</li>
+        <li><strong>Full keyboard range:</strong> <kbd>A</kbd>–<kbd>Z</kbd>, <kbd>0</kbd>–<kbd>9</kbd>, <kbd>F1</kbd>–<kbd>F24</kbd>, Numpad (<kbd>Numpad0</kbd>–<kbd>Numpad9</kbd>, <kbd>Numpad+</kbd>, etc.), arrows, media keys, single keys (<kbd>F9</kbd>), and multi-key chords (<kbd>CapsLock+Right</kbd>).</li>
+        <li><strong>Built-in Chrome / Edge / Brave global defaults (work unfocused):</strong> <kbd>Ctrl+Shift+7</kbd> (Prev), <kbd>Ctrl+Shift+8</kbd> (Play/Pause), <kbd>Ctrl+Shift+9</kbd> (Next), <kbd>Ctrl+Shift+0</kbd> (Toggle).</li>
+      </ul>
+      <p class="tip">Have both YouTube and Spotify open? Use the <strong>Active for: YouTube | Spotify</strong> switch inside the popup so hotkeys always control the right player.</p>
     </div>
 
     <div class="step" id="windows-hotkeys">
-      <h2>3. Optional: Windows Background Hotkeys (<kbd>Alt+F5</kbd> / <kbd>Alt+F6</kbd> / <kbd>Alt+F7</kbd> Everywhere)</h2>
-      <h3>Why does this need a separate download?</h3>
-      <p>Browser extensions live inside a strict security sandbox and cannot listen to your keyboard outside the browser unless the browser allows it:</p>
+      <h2>3. Optional: Windows Background Hotkeys (Keyboard &amp; Mouse Everywhere)</h2>
+      <h3>Why does global unfocused use need an optional helper?</h3>
+      <p>Browser extensions live inside a strict sandbox and cannot read keys or mouse buttons outside the browser unless the browser allows it:</p>
       <ul>
-        <li><strong>Firefox:</strong> Blocks extensions from using <em>any</em> shortcuts when the browser is minimized or unfocused.</li>
-        <li><strong>Chrome / Edge / Brave:</strong> Allows background shortcuts natively, but blocks extensions from binding <code>F1</code>–<code>F12</code> keys (like <code>Alt+F5</code>, <code>Alt+F6</code>, <code>Alt+F7</code>).</li>
+        <li><strong>Firefox:</strong> Blocks extensions from receiving <em>any</em> shortcuts when Firefox is minimized or unfocused.</li>
+        <li><strong>Chrome / Edge / Brave:</strong> Allows 4 basic global keyboard shortcuts natively (<kbd>Ctrl+Shift+7</kbd>–<kbd>0</kbd>), but blocks global mouse buttons, <code>F1</code>–<code>F24</code>, Numpad, single keys, and multi-key chords.</li>
       </ul>
 
       <h3>Do I need to install the Windows helper?</h3>
@@ -91,20 +96,20 @@
         <thead>
           <tr>
             <th>Browser</th>
-            <th>Built-in Background Hotkeys (No Download)</th>
+            <th>Without Windows Helper</th>
             <th>Need the Windows Helper?</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td><strong>Chrome / Edge / Brave</strong></td>
-            <td><strong>Yes</strong> — <kbd>Ctrl+Shift+7</kbd> (Prev), <kbd>Ctrl+Shift+8</kbd> (Pause), <kbd>Ctrl+Shift+9</kbd> (Next), <kbd>Ctrl+Shift+0</kbd> (Toggle) work unfocused out of the box (customizable at <code>chrome://extensions/shortcuts</code>).</td>
-            <td><strong>Optional.</strong> Only install it if you specifically want <kbd>Alt+F5</kbd> / <kbd>Alt+F6</kbd> / <kbd>Alt+F7</kbd> (or other <code>F1</code>–<code>F12</code> keys) in the background.</td>
+            <td><strong>Chrome / Edge / Brave / Vivaldi</strong></td>
+            <td>Custom keyboard &amp; mouse combos work inside media tabs, plus <kbd>Ctrl+Shift+7</kbd>–<kbd>0</kbd> work unfocused out of the box.</td>
+            <td><strong>Optional.</strong> Install it if you want mouse buttons, keyboard+mouse combos (<kbd>Alt+Mouse4</kbd>, <kbd>MiddleClick</kbd>), <kbd>Alt+F5</kbd>–<kbd>F8</kbd>, Numpad, or single keys to work globally while gaming or minimized.</td>
           </tr>
           <tr>
             <td><strong>Firefox</strong></td>
-            <td><strong>No</strong> — <kbd>Alt+F5</kbd> / <kbd>Alt+F6</kbd> / <kbd>Alt+F7</kbd> only work while Firefox is the active window.</td>
-            <td><strong>Yes</strong>, if you want shortcuts to work while minimized or in another app/game.</td>
+            <td>Custom keyboard &amp; mouse combos work while focused on your YouTube/Spotify tab (and standard shortcuts work while Firefox is focused).</td>
+            <td><strong>Yes</strong>, if you want keyboard or mouse hotkeys to work while Firefox is minimized or in another app/game.</td>
           </tr>
         </tbody>
       </table>
@@ -112,82 +117,82 @@
       <h3>Easy 3-Step Install (Takes 30 Seconds)</h3>
       <ol>
         <li>Download and unzip <a href="https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip" target="_blank" rel="noopener noreferrer"><code>rawshuffle-windows-companion.zip</code></a> from the <a href="https://github.com/ZEKEyo/RawShuffle/releases/latest" target="_blank" rel="noopener noreferrer">RawShuffle GitHub Releases page</a>.</li>
-        <li>Double-click <code>Install-Windows-Hotkeys.bat</code>. It automatically installs cleanly to <code>%LOCALAPPDATA%\RawShuffle-Hotkeys</code> (no Administrator password required), so you can safely delete the unzipped Downloads folder afterward.</li>
-        <li>Click the <strong>RawShuffle</strong> toolbar icon and turn <strong>Windows Background Hotkeys</strong> ON.</li>
+        <li>Double-click <code>Install-Windows-Hotkeys.bat</code>. It installs cleanly to <code>%LOCALAPPDATA%\RawShuffle-Hotkeys</code> (no Administrator password required), so you can safely delete the unzipped Downloads folder afterward.</li>
+        <li>Click the <strong>RawShuffle</strong> toolbar icon, turn <strong>Windows Background Hotkeys</strong> ON, and click <strong>Edit Keybinds</strong> to record any keyboard or mouse combo—changes sync live without restarting.</li>
       </ol>
-      <p class="tip">To change the keys later, open <code>config.json</code> in Notepad, edit the shortcuts, and flip the switch off and back on.</p>
+      <p class="tip">Wheel combos (<kbd>Alt+WheelUp</kbd>/<kbd>Down</kbd>) work inside browser tabs; all keyboard keys, mouse buttons, and keyboard+mouse chords work globally on Windows.</p>
     </div>
 
     <div class="step safe-box">
       <h2>Security &amp; How the Windows Hotkeys Helper Works</h2>
       <ul>
-        <li><strong>Not a keylogger:</strong> Uses Windows' built-in <code>RegisterHotKey</code> feature, which only listens for the 4 specific shortcuts you configure. Windows never sends any other keystrokes to the script.</li>
-        <li><strong>What the .bat file does:</strong> Checks that Python 3 is installed, creates a tiny local config file, and adds one user-only Windows registry entry (<code>HKCU</code>) so your browser knows where to find the helper. It never asks for Administrator privileges.</li>
-        <li><strong>Zero internet &amp; zero third-party packages:</strong> Runs 100% offline using only Python's built-in tools and talks strictly to your browser over a local pipe.</li>
-        <li><strong>No always-on background service:</strong> Starts only when your browser opens with the switch ON, and closes automatically the moment you close your browser or turn the switch OFF.</li>
-        <li><strong>1-click uninstall:</strong> Double-click <code>Uninstall-Windows-Hotkeys.bat</code> (inside <code>%LOCALAPPDATA%\RawShuffle-Hotkeys</code>) to remove both the registry links and the entire installed folder.</li>
+        <li><strong>Not a keylogger &amp; zero game latency:</strong> Uses <strong>zero</strong> low-level OS input hooks (<code>WH_KEYBOARD_LL</code> / <code>WH_MOUSE_LL</code>). Standard keyboard combos use Windows' built-in <code>RegisterHotKey</code> API, and mouse buttons, single keys, or multi-key chords use targeted <code>GetAsyncKeyState</code> checks strictly for your 4 configured bindings—never logging typing, passwords, or unconfigured keys.</li>
+        <li><strong>What the .bat file does:</strong> Checks for Python 3, installs the plain-text helper to <code>%LOCALAPPDATA%\RawShuffle-Hotkeys</code>, and writes user-only registry entries under <code>HKCU</code> so your browser can launch it. Never asks for Administrator privileges.</li>
+        <li><strong>Zero internet &amp; zero third-party packages:</strong> Runs 100% offline using only Python's standard library and communicates strictly over a local <code>stdio</code> pipe.</li>
+        <li><strong>No always-on background service:</strong> Starts only when your browser opens with the switch ON, and exits immediately when you close your browser or turn the switch OFF.</li>
+        <li><strong>1-click uninstall:</strong> Double-click <code>Uninstall-Windows-Hotkeys.bat</code> inside <code>%LOCALAPPDATA%\RawShuffle-Hotkeys</code> to remove both the registry entries and the entire folder.</li>
       </ul>
     </div>
 
     <div class="step" id="supported-platforms">
-      <h2>Supported Browsers &amp; Websites</h2>
-      <p>RawShuffle supports YouTube, YouTube Music, and Spotify Web out of the box, with additional platforms on the roadmap.</p>
+      <h2>Supported Browsers, Apps &amp; Websites</h2>
+      <p>RawShuffle supports YouTube, YouTube Music, and Spotify across desktop browsers, mobile browsers, standalone mobile apps, and Spicetify.</p>
 
-      <h3>Browsers</h3>
+      <h3>Browsers &amp; Mobile Apps</h3>
       <table>
         <thead>
           <tr>
-            <th>Browser</th>
+            <th>Target</th>
             <th>Status</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td><strong>Google Chrome, Edge, Brave, Opera, Vivaldi</strong></td>
+            <td><strong>Chrome, Edge, Brave, Vivaldi, Opera</strong> (Desktop &amp; Mobile)</td>
             <td>✓ Supported now</td>
           </tr>
           <tr>
-            <td><strong>Mozilla Firefox</strong></td>
+            <td><strong>Mozilla Firefox</strong> (Desktop &amp; Firefox for Android 142+)</td>
             <td>✓ Supported now</td>
           </tr>
           <tr>
-            <td><strong>Firefox for Android, Edge &amp; Vivaldi (Android)</strong></td>
-            <td>✓ Supported now (<code>m.youtube.com</code>)</td>
+            <td><strong>Android Standalone App</strong> (<code>RawShuffle-Android.apk</code>)</td>
+            <td>✓ YouTube, YT Music &amp; Spotify (Widevine DRM)</td>
           </tr>
           <tr>
-            <td><strong>Safari (iOS, iPadOS &amp; macOS)</strong></td>
-            <td>✓ Supported via Safari Web Extension</td>
+            <td><strong>iOS</strong> (Safari Userscript, LiveContainer App &amp; native <code>.dylib</code> tweaks)</td>
+            <td>✓ Supported now (0 extra SideStore slots)</td>
           </tr>
         </tbody>
       </table>
 
-      <h3>Websites</h3>
+      <h3>Websites &amp; Services</h3>
       <table>
         <thead>
           <tr>
-            <th>Website</th>
+            <th>Platform</th>
             <th>Status</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td><strong>YouTube</strong> (<code>youtube.com</code>) &amp; <strong>YouTube Music</strong></td>
+            <td><strong>YouTube</strong> (<code>youtube.com</code>, <code>m.youtube.com</code>) &amp; <strong>YouTube Music</strong></td>
             <td>✓ Supported now</td>
           </tr>
           <tr>
-            <td><strong>Spotify Web</strong> (<code>open.spotify.com</code>)</td>
+            <td><strong>Spotify Web</strong> (<code>open.spotify.com</code>) &amp; <strong>Spotify Desktop</strong> (Spicetify)</td>
             <td>✓ Supported now (opt-in inside popup)</td>
           </tr>
           <tr>
             <td><strong>SoundCloud &amp; more</strong></td>
-            <td>Planned (Roadmap)</td>
+            <td>Planned (based on community demand)</td>
           </tr>
         </tbody>
       </table>
     </div>
 
     <p class="tip" style="text-align:center; margin-top:24px;">
-      RawShuffle v1.4.1 · <a href="https://github.com/ZEKEyo/RawShuffle" target="_blank" style="color:#38bdf8; text-decoration:none;">View Source &amp; Releases on GitHub</a>
+      RawShuffle v1.4.2 · <a href="https://github.com/ZEKEyo/RawShuffle" target="_blank" rel="noopener noreferrer" style="color:#38bdf8; text-decoration:none;">View Source &amp; Releases on GitHub</a>
     </p>
   </div>
 </body>

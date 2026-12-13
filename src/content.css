@@ -496,3 +496,16 @@
     font-size: 15px;
   }
 }
+
+/* Scale floating Spotify bar & modals up when rendered inside a phone desktop-mode WebView */
+#rawshuffle-bar.rawshuffle-spotify-app-zoom {
+  transform: scale(1.65);
+  transform-origin: bottom right;
+  bottom: 132px;
+  right: 18px;
+}
+#rawshuffle-search-backdrop.rawshuffle-app-zoom #rawshuffle-search-modal,
+#rawshuffle-settings-backdrop.rawshuffle-app-zoom #rawshuffle-settings-modal {
+  transform: scale(1.45);
+  transform-origin: top center;
+}

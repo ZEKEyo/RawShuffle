@@ -1,6 +1,6 @@
 # Privacy Policy — RawShuffle
 
-**Effective Date:** December 12, 2026  
+**Effective Date:** December 13, 2026  
 **Product:** RawShuffle — True Random Playlist Shuffle (Chrome Web Store ID: `kpgjodgagibnijgjbedbfpnmddijijdh`, Microsoft Edge Add-ons ID: `ifnjccbiadefmpkbdlihamcfdpahbhcm`, Mozilla Firefox Add-ons, and companion extensions)  
 **Developer:** Ezekiel Motz (`ZEKEyo`)
 
@@ -30,9 +30,9 @@ RawShuffle uses your browser's own active session solely to fetch additional pag
 
 ## 3. Permissions Used
 - **`storage`:** Saves your local settings on your device.
-- **`tabs`:** Identifies open YouTube, YouTube Music, or Spotify Web tabs so the popup and keyboard shortcuts control the active media tab.
+- **`tabs`:** Identifies open YouTube, YouTube Music, or Spotify Web tabs so the popup and custom keyboard/mouse hotkeys control the active media tab.
 - **`scripting`:** Dynamically registers optional Spotify Web scripts on `open.spotify.com` only after you explicitly turn on **Spotify Web** and grant site permission.
-- **`nativeMessaging` (Optional):** Requested only if you enable the optional local Windows Background Hotkeys helper. Communication occurs exclusively over a local `stdio` pipe on your PC with zero internet access.
+- **`nativeMessaging` (Optional):** Requested only if you enable the optional local Windows Background Hotkeys helper. The helper uses zero low-level OS input hooks (`RegisterHotKey` + targeted `GetAsyncKeyState` strictly for your 4 configured bindings) and communicates exclusively over a local `stdio` pipe on your PC with zero internet access.
 - **Host Permissions (`youtube.com`, `m.youtube.com`, `music.youtube.com`, `csprng.xyz`, and optional `open.spotify.com`):** Restricted strictly to the streaming websites you use with RawShuffle and the optional entropy endpoint described below.
 
 ---

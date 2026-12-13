@@ -70,6 +70,7 @@ class MainActivity : AppCompatActivity() {
     private var chromeClient: WebChromeClient? = null
 
     private var currentSite: Site = Site.YOUTUBE
+    private val lastUrlBySite = mutableMapOf<Site, String>()
     private var userscriptSource: String = ""
     private var usingDocStartScript: Boolean = false
     private var isPlayingNow: Boolean = false
@@ -150,6 +151,9 @@ class MainActivity : AppCompatActivity() {
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             useWideViewPort = true
             loadWithOverviewMode = true
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
             userAgentString = currentSite.userAgent
         }
 
@@ -176,8 +180,14 @@ class MainActivity : AppCompatActivity() {
                 val uri = request.url ?: return false
                 val scheme = uri.scheme?.lowercase() ?: ""
 
-                // Keep all standard web & Google OAuth URLs strictly inside this app
+                // Keep all standard web & Google/Spotify OAuth URLs strictly inside this app
                 if (scheme == "https" || scheme == "http" || scheme == "about" || scheme == "blob" || scheme == "data") {
+                    val host = uri.host?.lowercase() ?: ""
+                    val path = uri.path?.lowercase() ?: ""
+                    if ((host == "www.spotify.com" || host == "spotify.com" || host == "open.spotify.com") && path.startsWith("/download")) {
+                        view.loadUrl(Site.SPOTIFY.startUrl)
+                        return true
+                    }
                     return false
                 }
 
@@ -203,6 +213,7 @@ class MainActivity : AppCompatActivity() {
                 setLoading(false)
                 updateNavButtons()
                 CookieManager.getInstance().flush()
+                syncTabFromUrl(url)
                 if (!usingDocStartScript && isYouTubeOrigin(url)) {
                     injectUserscriptFallback()
                 }
@@ -347,13 +358,13 @@ class MainActivity : AppCompatActivity() {
             if (webView.canGoForward()) webView.goForward()
         }
         tabYouTube.setOnClickListener {
-            if (currentSite != Site.YOUTUBE) loadSite(Site.YOUTUBE)
+            loadSite(Site.YOUTUBE, forceHome = (currentSite == Site.YOUTUBE))
         }
         tabYtMusic.setOnClickListener {
-            if (currentSite != Site.YT_MUSIC) loadSite(Site.YT_MUSIC)
+            loadSite(Site.YT_MUSIC, forceHome = (currentSite == Site.YT_MUSIC))
         }
         tabSpotify.setOnClickListener {
-            if (currentSite != Site.SPOTIFY) loadSite(Site.SPOTIFY)
+            loadSite(Site.SPOTIFY, forceHome = (currentSite == Site.SPOTIFY))
         }
         btnPip.setOnClickListener {
             triggerMiniplayerPiP()
@@ -416,11 +427,40 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadSite(site: Site) {
+    private fun siteForHost(host: String): Site? {
+        return when (host.lowercase()) {
+            "m.youtube.com", "www.youtube.com", "youtube.com" -> Site.YOUTUBE
+            "music.youtube.com" -> Site.YT_MUSIC
+            "open.spotify.com" -> Site.SPOTIFY
+            else -> null
+        }
+    }
+
+    private fun syncTabFromUrl(url: String?) {
+        if (url.isNullOrBlank()) return
+        val host = Uri.parse(url).host?.lowercase() ?: return
+        val matched = siteForHost(host) ?: return
+        lastUrlBySite[matched] = url
+        if (currentSite != matched) {
+            currentSite = matched
+            webView.settings.userAgentString = matched.userAgent
+            updateTabAppearance()
+        }
+    }
+
+    private fun loadSite(site: Site, forceHome: Boolean = false) {
+        val prevUrl = webView.url
+        if (!prevUrl.isNullOrBlank()) {
+            val prevHost = Uri.parse(prevUrl).host?.lowercase() ?: ""
+            if (siteForHost(prevHost) == currentSite) {
+                lastUrlBySite[currentSite] = prevUrl
+            }
+        }
         currentSite = site
         webView.settings.userAgentString = site.userAgent
         updateTabAppearance()
-        webView.loadUrl(site.startUrl)
+        val target = if (forceHome) site.startUrl else (lastUrlBySite[site] ?: site.startUrl)
+        webView.loadUrl(target)
     }
 
     private fun updateTabAppearance() {

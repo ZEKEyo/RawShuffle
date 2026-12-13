@@ -92,7 +92,7 @@
   <main>
     <h1>Privacy Policy — RawShuffle</h1>
     <div class="meta">
-      <strong>Effective Date:</strong> December 12, 2026<br />
+      <strong>Effective Date:</strong> December 13, 2026<br />
       <strong>Product:</strong> RawShuffle — True Random Playlist Shuffle (Chrome Web Store ID: <code>kpgjodgagibnijgjbedbfpnmddijijdh</code>, Microsoft Edge Add-ons ID: <code>ifnjccbiadefmpkbdlihamcfdpahbhcm</code>, Mozilla Firefox Add-ons)<br />
       <strong>Developer:</strong> Ezekiel Motz (<code>ZEKEyo</code>)
     </div>
@@ -123,9 +123,9 @@
     <h2>2. Permissions Used</h2>
     <ul>
       <li><code>storage</code> — Saves your local preferences on your device.</li>
-      <li><code>tabs</code> — Identifies open YouTube, YouTube Music, or Spotify Web tabs so the popup and shortcuts control the active media tab.</li>
+      <li><code>tabs</code> — Identifies open YouTube, YouTube Music, or Spotify Web tabs so the popup and custom keyboard/mouse hotkeys control the active media tab.</li>
       <li><code>scripting</code> — Dynamically registers optional Spotify Web support on <code>open.spotify.com</code> only after you explicitly enable Spotify Web and grant site permission.</li>
-      <li><code>nativeMessaging</code> (Optional) — Requested only if you enable the optional local Windows Background Hotkeys helper. Communicates exclusively over a local <code>stdio</code> pipe on your PC with zero internet access.</li>
+      <li><code>nativeMessaging</code> (Optional) — Requested only if you enable the optional local Windows Background Hotkeys helper. Uses zero low-level OS input hooks (<code>RegisterHotKey</code> + targeted <code>GetAsyncKeyState</code> strictly for your 4 configured bindings) and communicates exclusively over a local <code>stdio</code> pipe on your PC with zero internet access.</li>
       <li><strong>Host Permissions</strong> (<code>youtube.com</code>, <code>m.youtube.com</code>, <code>music.youtube.com</code>, <code>csprng.xyz</code>, and optional <code>open.spotify.com</code>) — Restricted strictly to supported streaming websites and the optional randomness endpoint below.</li>
     </ul>
 

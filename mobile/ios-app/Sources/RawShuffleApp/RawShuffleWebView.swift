@@ -19,6 +19,18 @@ enum RawShuffleSite: String, CaseIterable, Identifiable {
             return URL(string: "https://open.spotify.com/")!
         }
     }
+
+    func matches(host: String) -> Bool {
+        let h = host.lowercased()
+        switch self {
+        case .youtube:
+            return h == "m.youtube.com" || h == "www.youtube.com" || h == "youtube.com"
+        case .ytMusic:
+            return h == "music.youtube.com"
+        case .spotify:
+            return h == "open.spotify.com"
+        }
+    }
 }
 
 final class RawShuffleWebModel: NSObject, ObservableObject {
@@ -30,9 +42,15 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
     let webView: WKWebView
     private var bgObservers: [NSObjectProtocol] = []
     private var bgTaskId: UIBackgroundTaskIdentifier = .invalid
+    private var lastURLBySite: [RawShuffleSite: URL] = [:]
+
+    private static let mobileSafariUA =
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+    private static let desktopSafariUA =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
 
     // WebKit's _WKNavigationActionPolicyAllowWithoutTryingAppLink (allow + 2)
-    // Prevents iOS Universal Links from escaping WKWebView into the official YouTube app or Safari.
+    // Prevents iOS Universal Links from escaping WKWebView into official YouTube/Spotify apps or Safari.
     private static let allowWithoutAppLinkPolicy: WKNavigationActionPolicy =
         WKNavigationActionPolicy(rawValue: WKNavigationActionPolicy.allow.rawValue + 2) ?? .allow
 
@@ -45,7 +63,7 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
 
         let userContent = WKUserContentController()
 
-        // Keep YouTube & YouTube Music from pausing on background/visibility events
+        // Keep YouTube, YouTube Music & Spotify Web from pausing on background/visibility events
         let bgPlaybackShim = """
         (() => {
           window.__rawshuffleInLiveContainer = true;
@@ -88,7 +106,7 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
         wv.isOpaque = false
         wv.backgroundColor = UIColor(red: 15/255, green: 23/255, blue: 42/255, alpha: 1)
         wv.scrollView.backgroundColor = wv.backgroundColor
-        wv.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+        wv.customUserAgent = Self.mobileSafariUA
 
         self.webView = wv
         super.init()
@@ -157,14 +175,18 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
         }
     }
 
-    func load(site: RawShuffleSite) {
+    func load(site: RawShuffleSite, forceHome: Bool = false) {
+        if let curURL = webView.url, let host = curURL.host, currentSite.matches(host: host) {
+            lastURLBySite[currentSite] = curURL
+        }
         currentSite = site
         if site == .ytMusic || site == .spotify {
-            webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+            webView.customUserAgent = Self.desktopSafariUA
         } else {
-            webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+            webView.customUserAgent = Self.mobileSafariUA
         }
-        webView.load(URLRequest(url: site.startURL))
+        let targetURL = (!forceHome ? lastURLBySite[site] : nil) ?? site.startURL
+        webView.load(URLRequest(url: targetURL))
     }
 
     func goBack() { webView.goBack() }
@@ -174,7 +196,12 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
     func openSettings() { evalJS("window.__rawshuffleMobileControl?.openSettings();") }
     func toggleMiniplayerPiP() { evalJS("window.__rawshuffleMobileControl?.togglePiP();") }
 
-    /// Converts youtube://, vnd.youtube://, or youtubemusic:// redirect URLs back into in-app HTTPS URLs.
+    private func isSpotifyDesktopHost(_ host: String) -> Bool {
+        let h = host.lowercased()
+        return h == "open.spotify.com" || h == "accounts.spotify.com" || h.hasSuffix(".spotify.com")
+    }
+
+    /// Converts spotify://, youtube://, vnd.youtube://, or youtubemusic:// redirect URLs back into in-app HTTPS URLs.
     private func convertExternalAppSchemeToWebURL(_ url: URL) -> URL? {
         guard let scheme = url.scheme?.lowercased() else { return nil }
         let isMusicScheme = scheme.contains("music")
@@ -218,37 +245,56 @@ extension RawShuffleWebModel: WKNavigationDelegate, WKUIDelegate {
     func webView(
         _ webView: WKWebView,
         decidePolicyFor navigationAction: WKNavigationAction,
-        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+        preferences: WKWebpagePreferences,
+        decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void
     ) {
         guard let url = navigationAction.request.url else {
-            decisionHandler(Self.allowWithoutAppLinkPolicy)
+            decisionHandler(Self.allowWithoutAppLinkPolicy, preferences)
             return
         }
 
         let scheme = url.scheme?.lowercased() ?? ""
+        let host = url.host?.lowercased() ?? ""
 
-        // Allow internal/standard web schemes WITHOUT letting iOS hand off to official YouTube app or Safari
+        // Request full desktop viewport ONLY for Spotify Web so Spotify renders the full
+        // desktop player instead of the mobile "Download the App" wall, while keeping YouTube
+        // and YouTube Music on their crisp phone viewport!
+        if currentSite == .spotify || isSpotifyDesktopHost(host) {
+            preferences.preferredContentMode = .desktop
+        } else {
+            preferences.preferredContentMode = .mobile
+        }
+
+        // Allow internal/standard web schemes WITHOUT letting iOS hand off to official apps or Safari
         if scheme == "https" || scheme == "http" {
-            // Keep target="_blank" links (such as Google OAuth sign-in redirects) inside this WKWebView
-            if navigationAction.targetFrame == nil {
-                webView.load(navigationAction.request)
-                decisionHandler(.cancel)
+            // Block Spotify's "Download the app" bounce URLs and keep the user in Web Player
+            if (host == "www.spotify.com" || host == "spotify.com" || host == "open.spotify.com") &&
+                url.path.lowercased().hasPrefix("/download") {
+                webView.load(URLRequest(url: RawShuffleSite.spotify.startURL))
+                decisionHandler(.cancel, preferences)
                 return
             }
-            decisionHandler(Self.allowWithoutAppLinkPolicy)
+
+            // Keep target="_blank" links (such as Google / Spotify OAuth sign-in) inside this WKWebView
+            if navigationAction.targetFrame == nil {
+                webView.load(navigationAction.request)
+                decisionHandler(.cancel, preferences)
+                return
+            }
+            decisionHandler(Self.allowWithoutAppLinkPolicy, preferences)
             return
         }
 
         if scheme == "about" || scheme == "blob" || scheme == "data" || scheme == "javascript" {
-            decisionHandler(.allow)
+            decisionHandler(.allow, preferences)
             return
         }
 
-        // Intercept youtube://, vnd.youtube://, youtubemusic://, itms-apps://, intent:// so we NEVER leave LiveContainer
+        // Intercept spotify://, youtube://, vnd.youtube://, youtubemusic://, itms-apps:// so we NEVER leave LiveContainer
         if let webFallback = convertExternalAppSchemeToWebURL(url) {
             webView.load(URLRequest(url: webFallback))
         }
-        decisionHandler(.cancel)
+        decisionHandler(.cancel, preferences)
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -264,6 +310,15 @@ extension RawShuffleWebModel: WKNavigationDelegate, WKUIDelegate {
             self.isLoading = false
             self.canGoBack = webView.canGoBack
             self.canGoForward = webView.canGoForward
+            if let curURL = webView.url, let host = curURL.host {
+                for site in RawShuffleSite.allCases where site.matches(host: host) {
+                    if self.currentSite != site {
+                        self.currentSite = site
+                    }
+                    self.lastURLBySite[site] = curURL
+                    break
+                }
+            }
         }
     }
 
