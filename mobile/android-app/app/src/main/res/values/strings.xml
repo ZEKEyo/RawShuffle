@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RawShuffle</string>
+    <string name="site_youtube">YouTube</string>
+    <string name="site_yt_music">YT Music</string>
+    <string name="cd_back">Back</string>
+    <string name="cd_forward">Forward</string>
+    <string name="cd_pip">Miniplayer Picture-in-Picture</string>
+    <string name="cd_search">Search Playlist</string>
+    <string name="cd_menu">Menu</string>
+    <string name="menu_settings">RawShuffle Settings</string>
+    <string name="menu_auto_pip">Auto-Miniplayer on Home</string>
+    <string name="menu_reload">Reload Page</string>
+</resources>

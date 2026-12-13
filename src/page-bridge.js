@@ -1,14 +1,15 @@
 /**
  * RawShuffle Page Bridge (runs in YouTube / YT Music MAIN world at document_start)
  * 1. Triggers full native SPA navigation (ytd-app, ytm-app, ytmusic-app) so video, audio,
- *    title, comments, lyrics, and playlist state ALWAYS stay in sync (zero reload on m.youtube.com
- *    so iOS Safari keeps autoplay & audio unlocked!).
- * 2. Hooks MediaSession.prototype.setActionHandler AND player.nextVideo/previousVideo so
+ *    title, thumbnail, comments, lyrics, and playlist state ALWAYS stay in sync without page reloads.
+ * 2. Exposes synchronous window.__rawshuffleDirectNavigate for Userscript / iOS / Android builds so
+ *    Safari keeps user-gesture autoplay unlocked.
+ * 3. Hooks MediaSession.prototype.setActionHandler AND player.nextVideo/previousVideo so
  *    native YT Music controls, PiP, CarPlay/Bluetooth steering-wheel buttons, and media keys
  *    always route through RawShuffle.
- * 3. Suppresses YouTube Music's "Leave site?" beforeunload prompt during intentional skips.
- * 4. Reports live HTML5 player videoId for YouTube Music & Mobile YouTube.
- * 5. Reads live window.ytcfg.data_ for authenticated private playlists, Liked Videos, and YouTube Music.
+ * 4. Recovers cleanly from Safari Back/Forward (popstate) & bfcache (pageshow) on YouTube Music.
+ * 5. Suppresses YouTube Music's "Leave site?" beforeunload prompt during intentional skips.
+ * 6. Reads live window.ytcfg.data_ for authenticated private playlists, Liked Videos, and YouTube Music.
  */
 (() => {
   if (window.__rawshuffleBridgeReady) return;
@@ -19,6 +20,9 @@
   let navAttemptToken = 0;
   let lastReportedVideoId = null;
   let lastInterceptedPlayerSkipAt = 0;
+  let ytmCoalesceTimer = null;
+  let lastYtmDispatchAt = 0;
+  let popstateRecoveryTimer = null;
 
   const INTERCEPTED_ACTIONS = new Set(["nexttrack", "previoustrack"]);
   const nativeHandlers = { nexttrack: null, previoustrack: null };
@@ -51,13 +55,22 @@
     return null;
   }
 
-  function getLivePlayerVideoId() {
+  function getLivePlayerData() {
     try {
       const p = getLivePlayer();
       const vd = p && typeof p.getVideoData === "function" ? p.getVideoData() : null;
+      if (vd && typeof vd === "object") return vd;
+    } catch (_) {}
+    return null;
+  }
+
+  function getLivePlayerVideoId() {
+    try {
+      const vd = getLivePlayerData();
       if (vd && typeof vd.video_id === "string" && vd.video_id.length === 11) {
         return vd.video_id;
       }
+      const p = getLivePlayer();
       if (p && typeof p.getVideoUrl === "function") {
         const u = new URL(p.getVideoUrl());
         const v = u.searchParams.get("v");
@@ -67,10 +80,30 @@
     return null;
   }
 
+  function getLivePlayerState() {
+    try {
+      const p = getLivePlayer();
+      if (p && typeof p.getPlayerState === "function") {
+        return p.getPlayerState(); // -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued
+      }
+    } catch (_) {}
+    return null;
+  }
+
   function getDisplayedTrackTitle() {
     try {
       if (window.location.hostname === "music.youtube.com") {
-        return document.querySelector("ytmusic-player-bar yt-formatted-string.title")?.textContent?.trim() || "";
+        const selectors = [
+          "ytmusic-player-bar yt-formatted-string.title",
+          "ytmusic-player-bar .title",
+          "ytmusic-player-page .song-title",
+          "ytmusic-player-bar .content-info-wrapper .title"
+        ];
+        for (const sel of selectors) {
+          const t = document.querySelector(sel)?.textContent?.trim();
+          if (t) return t;
+        }
+        return "";
       }
       if (window.location.hostname === "m.youtube.com") {
         return (
@@ -175,6 +208,9 @@
 
   function forcePlayUnmuted() {
     forceUnmutePlayer();
+    const state = getLivePlayerState();
+    // Never fight a player that is already actively playing (1) or buffering (3)
+    if (state === 1 || state === 3) return;
     try {
       const p = getLivePlayer();
       if (p && typeof p.playVideo === "function") {
@@ -184,7 +220,8 @@
     try {
       const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
       if (video && video.paused) {
-        video.play().catch(() => {});
+        const pr = video.play();
+        if (pr && typeof pr.catch === "function") pr.catch(() => {});
       }
     } catch (_) {}
   }
@@ -285,7 +322,7 @@
     }
   }
 
-  // Periodically re-assert MediaSession & player hooks on YT Music (keeps CarPlay/steering wheel controls locked to RawShuffle)
+  // Periodically re-assert MediaSession & player hooks on YT Music
   setInterval(() => {
     if (rawshuffleActive) {
       applyMediaSessionState(true);
@@ -327,21 +364,72 @@
 
   function notifyNavDone(videoId) {
     forcePlayUnmuted();
-    setTimeout(forcePlayUnmuted, 250);
-    setTimeout(forcePlayUnmuted, 750);
+    setTimeout(forcePlayUnmuted, 300);
+    setTimeout(forcePlayUnmuted, 850);
     reportPlayerState(true);
     try {
       window.postMessage({ type: "RAWSHUFFLE_SPA_NAV_DONE", videoId }, window.location.origin);
     } catch (_) {}
   }
 
-  function dispatchPolymerNavigate(appEl, endpoint, isMusic) {
-    try {
-      if (isMusic && typeof appEl.navigate === "function") {
-        appEl.navigate(endpoint);
-        return true;
+  function buildWatchEndpoint(videoId, playlistId, index, isMusic) {
+    const url = `/watch?v=${encodeURIComponent(videoId)}&list=${encodeURIComponent(playlistId)}&index=${index}`;
+    const watchEndpoint = {
+      videoId,
+      playlistId,
+      index: Math.max(0, (index || 1) - 1)
+    };
+    if (isMusic) {
+      watchEndpoint.watchEndpointMusicSupportedConfigs = {
+        watchEndpointMusicConfig: {
+          hasPersistentPlaylistPanel: true
+        }
+      };
+    }
+    return {
+      url,
+      endpoint: {
+        commandMetadata: {
+          webCommandMetadata: {
+            url,
+            webPageType: "WEB_PAGE_TYPE_WATCH",
+            rootVe: 3832
+          }
+        },
+        watchEndpoint
       }
-    } catch (_) {}
+    };
+  }
+
+  function dispatchPolymerNavigate(appEl, endpoint, isMusic) {
+    // On YouTube Music, Polymer's yt-navigate event atomically updates player, player-bar title,
+    // artwork/video surface, lyrics, and Up Next queue without race conditions.
+    if (isMusic) {
+      try {
+        if (typeof appEl.fire === "function") {
+          appEl.fire("yt-navigate", { endpoint });
+          return true;
+        }
+      } catch (_) {}
+      try {
+        appEl.dispatchEvent(
+          new CustomEvent("yt-navigate", {
+            bubbles: true,
+            composed: true,
+            detail: { endpoint }
+          })
+        );
+        return true;
+      } catch (_) {}
+      try {
+        if (typeof appEl.navigate === "function") {
+          appEl.navigate(endpoint);
+          return true;
+        }
+      } catch (_) {}
+      return false;
+    }
+
     try {
       if (typeof appEl.fire === "function") {
         appEl.fire("yt-navigate", { endpoint });
@@ -364,7 +452,6 @@
 
   function triggerMobileInPageLink(url, videoId) {
     try {
-      // 1. Prefer an existing playlist item anchor already wired to m.youtube.com's SPA router
       const existing = document.querySelector(`a[href*="/watch?v=${CSS.escape(videoId)}"]`);
       if (existing) {
         existing.click();
@@ -373,7 +460,6 @@
     } catch (_) {}
 
     try {
-      // 2. Create a clean relative anchor inside ytm-app (or body) so m.youtube.com's delegated router intercepts it
       const host = document.querySelector("ytm-app") || document.body;
       if (!host) return false;
       const a = document.createElement("a");
@@ -389,38 +475,142 @@
     }
   }
 
-  function performNavigation({ videoId, playlistId, index }) {
-    const myToken = ++navAttemptToken;
-    const url = `/watch?v=${encodeURIComponent(videoId)}&list=${encodeURIComponent(playlistId)}&index=${index}`;
+  function executeYtmNavigation(ytmApp, { videoId, playlistId, index, title: expectedTitle }, myToken) {
+    const { url, endpoint } = buildWatchEndpoint(videoId, playlistId, index, true);
     const fullUrl = `${window.location.origin}${url}`;
-    const beforeHref = window.location.href;
     const beforeTitle = getDisplayedTrackTitle();
+    lastYtmDispatchAt = Date.now();
+
+    // Unlock audio synchronously inside user gesture before dispatching SPA transition
+    forceUnmutePlayer();
+    try {
+      const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      if (video && video.paused) {
+        const pr = video.play();
+        if (pr && typeof pr.catch === "function") pr.catch(() => {});
+      }
+    } catch (_) {}
+
+    dispatchPolymerNavigate(ytmApp, endpoint, true);
+
+    // Poll cleanly for SPA completion without colliding duplicate yt-navigate calls or Safari-killing hard reloads!
+    let elapsedMs = 0;
+    let retriedOnce = false;
+    let wokePlayer = false;
+
+    const pollYtm = () => {
+      if (myToken !== navAttemptToken) return;
+      elapsedMs += 300;
+
+      const curVid = getLivePlayerVideoId();
+      const state = getLivePlayerState();
+      const curTitle = getDisplayedTrackTitle();
+      const expectedNorm = (expectedTitle || "").trim().toLowerCase();
+      const curNorm = (curTitle || "").trim().toLowerCase();
+      const vdTitle = (getLivePlayerData()?.title || "").trim().toLowerCase();
+
+      const titleMatchesExpected =
+        (expectedNorm && curNorm && (curNorm === expectedNorm || curNorm.includes(expectedNorm) || expectedNorm.includes(curNorm))) ||
+        (vdTitle && curNorm && curNorm === vdTitle);
+      const titleChanged = !beforeTitle || (curTitle && curTitle !== beforeTitle) || titleMatchesExpected;
+
+      // Once player loaded our target videoId, immediately kick play if cued/unstarted/paused (fixes Safari autoplay & black screen!)
+      if (curVid === videoId) {
+        if (!wokePlayer && (state === -1 || state === 2 || state === 5 || state === null)) {
+          wokePlayer = true;
+          forcePlayUnmuted();
+        }
+        if (titleChanged) {
+          notifyNavDone(videoId);
+          return;
+        }
+        // Player switched audio/video, wait up to 2.1s for player-bar title/thumbnail/lyrics to finish painting
+        if (elapsedMs >= 2100 && !retriedOnce) {
+          retriedOnce = true;
+          // Single gentle yt-navigate re-sync so ytmusic-player-page fetches fresh title/thumbnail/lyrics
+          dispatchPolymerNavigate(ytmApp, endpoint, true);
+          setTimeout(pollYtm, 450);
+          return;
+        }
+        if (elapsedMs >= 3900) {
+          notifyNavDone(videoId);
+          return;
+        }
+        setTimeout(pollYtm, 300);
+        return;
+      }
+
+      // Player has not yet switched to target videoId:
+      // Do NOT interrupt if actively buffering (state === 3) unless stalled past 2.4s
+      if (!retriedOnce && elapsedMs >= (state === 3 ? 2400 : 1500)) {
+        retriedOnce = true;
+        try {
+          if (typeof ytmApp.navigate === "function") {
+            ytmApp.navigate(endpoint);
+          } else {
+            dispatchPolymerNavigate(ytmApp, endpoint, true);
+          }
+        } catch (_) {}
+        setTimeout(pollYtm, 350);
+        return;
+      }
+
+      if (elapsedMs >= 4200) {
+        // Absolute last resort only if ytmusic-app completely failed to switch after 4.2s
+        safeLocationNavigate(fullUrl);
+        return;
+      }
+
+      setTimeout(pollYtm, 300);
+    };
+
+    setTimeout(pollYtm, 300);
+  }
+
+  function performNavigation(payload) {
+    const { videoId, playlistId, index } = payload;
+    const myToken = ++navAttemptToken;
     const isMusic = window.location.hostname === "music.youtube.com";
     const isMobile = window.location.hostname === "m.youtube.com";
+    const { url, endpoint } = buildWatchEndpoint(videoId, playlistId, index, isMusic);
+    const fullUrl = `${window.location.origin}${url}`;
+    const beforeHref = window.location.href;
+
+    if (ytmCoalesceTimer) {
+      clearTimeout(ytmCoalesceTimer);
+      ytmCoalesceTimer = null;
+    }
 
     // Unmute immediately inside the user's tap gesture
     forceUnmutePlayer();
 
-    const endpoint = {
-      commandMetadata: {
-        webCommandMetadata: {
-          url,
-          webPageType: "WEB_PAGE_TYPE_WATCH",
-          rootVe: 3832
-        }
-      },
-      watchEndpoint: {
-        videoId,
-        playlistId,
-        index: Math.max(0, (index || 1) - 1)
+    // -----------------------------------------------------------------------
+    // YouTube Music (music.youtube.com):
+    // First tap dispatches IMMEDIATELY (preserves Safari user-gesture autoplay!).
+    // Rapid consecutive taps within 700ms coalesce by 220ms so Polymer /next responses
+    // never collide out of order (prevents black screen, stuck title & missing lyrics).
+    // -----------------------------------------------------------------------
+    if (isMusic) {
+      const ytmApp = document.querySelector("ytmusic-app");
+      if (!ytmApp) {
+        safeLocationNavigate(fullUrl);
+        return;
       }
-    };
+      const msSinceLast = Date.now() - lastYtmDispatchAt;
+      if (msSinceLast < 700) {
+        ytmCoalesceTimer = setTimeout(() => {
+          ytmCoalesceTimer = null;
+          if (myToken !== navAttemptToken) return;
+          executeYtmNavigation(ytmApp, payload, myToken);
+        }, 220);
+      } else {
+        executeYtmNavigation(ytmApp, payload, myToken);
+      }
+      return;
+    }
 
     // -----------------------------------------------------------------------
     // Mobile YouTube (m.youtube.com):
-    // Try ytm-app SPA event first; if URL does NOT change within 140ms (ytm-app often
-    // ignores CustomEvent yt-navigate), trigger an in-page <a> click so m.youtube.com's
-    // delegated SPA router navigates cleanly WITHOUT reloading the page (keeps iOS Safari autoplay unlocked!).
     // -----------------------------------------------------------------------
     if (isMobile) {
       const ytmMobileApp = document.querySelector("ytm-app");
@@ -448,60 +638,15 @@
       return;
     }
 
+    // -----------------------------------------------------------------------
+    // Desktop YouTube (www.youtube.com):
+    // -----------------------------------------------------------------------
     const ytdApp = document.querySelector("ytd-app");
-    const ytmApp = document.querySelector("ytmusic-app");
-    const appEl = ytdApp || ytmApp;
-
-    if (!appEl) {
+    if (!ytdApp) {
       safeLocationNavigate(fullUrl);
       return;
     }
 
-    // -----------------------------------------------------------------------
-    // YouTube Music (music.youtube.com):
-    // -----------------------------------------------------------------------
-    if (isMusic) {
-      dispatchPolymerNavigate(ytmApp, endpoint, true);
-
-      const checkYtmComplete = (attempt) => {
-        if (myToken !== navAttemptToken) return;
-        const curVid = getLivePlayerVideoId();
-        const curTitle = getDisplayedTrackTitle();
-        const titleUpdated = !beforeTitle || (curTitle && curTitle !== beforeTitle);
-
-        if (curVid === videoId && titleUpdated) {
-          notifyNavDone(videoId);
-          return;
-        }
-
-        if (attempt === 1) {
-          try {
-            ytmApp.dispatchEvent(
-              new CustomEvent("yt-navigate", {
-                bubbles: true,
-                composed: true,
-                detail: { endpoint }
-              })
-            );
-          } catch (_) {}
-          setTimeout(() => checkYtmComplete(2), 1100);
-          return;
-        }
-
-        if (curVid !== videoId || !titleUpdated) {
-          safeLocationNavigate(fullUrl);
-        } else {
-          notifyNavDone(videoId);
-        }
-      };
-
-      setTimeout(() => checkYtmComplete(1), 1150);
-      return;
-    }
-
-    // -----------------------------------------------------------------------
-    // Desktop YouTube (www.youtube.com):
-    // -----------------------------------------------------------------------
     dispatchPolymerNavigate(ytdApp, endpoint, false);
 
     setTimeout(() => {
@@ -514,6 +659,38 @@
       }
     }, 950);
   }
+
+  // Browser Back / Forward (popstate) recovery on YouTube Music:
+  // If Safari restores a /watch?v=... URL where ytmusic-app left the player black or stuck on the prior song,
+  // gently re-sync via a single SPA yt-navigate without reloading the page.
+  window.addEventListener("popstate", () => {
+    if (window.location.hostname !== "music.youtube.com") return;
+    if (popstateRecoveryTimer) clearTimeout(popstateRecoveryTimer);
+    popstateRecoveryTimer = setTimeout(() => {
+      popstateRecoveryTimer = null;
+      try {
+        const u = new URL(window.location.href);
+        if (u.pathname !== "/watch") return;
+        const urlVid = u.searchParams.get("v");
+        const urlList = u.searchParams.get("list");
+        const urlIdx = parseInt(u.searchParams.get("index") || "1", 10) || 1;
+        if (!urlVid || urlVid.length !== 11 || !urlList) return;
+        const curVid = getLivePlayerVideoId();
+        const state = getLivePlayerState();
+        if (curVid !== urlVid || state === -1) {
+          const ytmApp = document.querySelector("ytmusic-app");
+          if (ytmApp) {
+            const { endpoint } = buildWatchEndpoint(urlVid, urlList, urlIdx, true);
+            dispatchPolymerNavigate(ytmApp, endpoint, true);
+            setTimeout(forcePlayUnmuted, 450);
+          }
+        }
+      } catch (_) {}
+    }, 450);
+  });
+
+  // Expose synchronous direct navigation for same-world Userscript / iOS / Android builds
+  window.__rawshuffleDirectNavigate = performNavigation;
 
   window.addEventListener("message", (event) => {
     if (event.source !== window) return;

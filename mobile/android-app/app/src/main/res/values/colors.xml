@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="rs_bg_dark">#0F172A</color>
+    <color name="rs_surface">#1E293B</color>
+    <color name="rs_accent">#34D399</color>
+    <color name="rs_accent_dim">#10B981</color>
+    <color name="rs_text_primary">#F8FAFC</color>
+    <color name="rs_text_muted">#94A3B8</color>
+    <color name="rs_divider">#1FFFFFFF</color>
+</resources>

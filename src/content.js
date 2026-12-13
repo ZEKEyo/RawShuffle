@@ -86,20 +86,25 @@
 
   function syncNativeNowPlaying() {
     try {
-      const handler = window.webkit?.messageHandlers?.rawshuffleNowPlaying;
-      if (!handler) return;
+      const iosHandler = window.webkit?.messageHandlers?.rawshuffleNowPlaying;
+      const androidBridge = window.RawShuffleAndroid;
+      if (!iosHandler && !androidBridge) return;
       const curIdx = getCurrentTrackIndex();
       const track = curIdx >= 0 ? playlistTracks[curIdx] : null;
       const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
-      handler.postMessage({
-        title: track?.title || document.title.replace(/\s*-\s*YouTube(\s+Music)?$/i, "").trim() || "RawShuffle",
-        artist: track?.artist || track?.channel || (isYouTubeMusic ? "YouTube Music" : "YouTube"),
-        playing: Boolean(video && !video.paused && !video.ended),
-        duration: video && Number.isFinite(video.duration) ? video.duration : 0,
-        currentTime: video && Number.isFinite(video.currentTime) ? video.currentTime : 0,
-        index: curIdx >= 0 ? curIdx + 1 : 0,
-        total: playlistTracks.length
-      });
+      const title = track?.title || document.title.replace(/\s*-\s*YouTube(\s+Music)?$/i, "").trim() || "RawShuffle";
+      const artist = track?.artist || track?.channel || (isYouTubeMusic ? "YouTube Music" : "YouTube");
+      const playing = Boolean(video && !video.paused && !video.ended);
+      const duration = video && Number.isFinite(video.duration) ? video.duration : 0;
+      const currentTime = video && Number.isFinite(video.currentTime) ? video.currentTime : 0;
+      const index = curIdx >= 0 ? curIdx + 1 : 0;
+      const total = playlistTracks.length;
+      if (iosHandler) {
+        iosHandler.postMessage({ title, artist, playing, duration, currentTime, index, total });
+      }
+      if (androidBridge && typeof androidBridge.updateNowPlaying === "function") {
+        androidBridge.updateNowPlaying(title, artist, playing, duration, currentTime, index, total);
+      }
     } catch (_) {}
   }
 
@@ -153,7 +158,7 @@
 
     // Secondary fallback on YouTube Music: match currently playing title in ytmusic-player-bar
     if (isYouTubeMusic) {
-      const barTitle = document.querySelector("ytmusic-player-bar yt-formatted-string.title")?.textContent?.trim();
+      const barTitle = (document.querySelector("ytmusic-player-bar yt-formatted-string.title, ytmusic-player-bar .title, ytmusic-player-page .song-title"))?.textContent?.trim();
       if (barTitle) {
         const norm = barTitle.toLowerCase();
         const byTitle = playlistTracks.findIndex((t) => (t.title || "").trim().toLowerCase() === norm);
@@ -1233,31 +1238,47 @@
       sessionStorage.setItem(AUTOPLAY_FLAG_KEY, String(Date.now()));
     } catch (_) {}
 
-    // Unlock & unmute immediately inside the user gesture before switching tracks
+    // Unlock & unmute immediately inside the user gesture before switching tracks (preserves Safari autoplay!)
     window.__rsUserPaused = false;
     lastNavCompletedAt = Date.now();
     ensureUnmuted();
+    try {
+      const vidEl = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      if (vidEl && vidEl.paused) {
+        const pr = vidEl.play();
+        if (pr && typeof pr.catch === "function") pr.catch(() => {});
+      }
+    } catch (_) {}
 
     // Optimistically reflect target track so YT Music counter updates smoothly without waiting for URL change
     livePlayerVideoId = track.videoId;
     renderUI();
 
-    injectPageBridge();
-    window.postMessage(
-      {
-        type: "RAWSHUFFLE_SPA_NAVIGATE",
-        videoId: track.videoId,
-        playlistId: currentPlaylistId,
-        index: track.index
-      },
-      window.location.origin
-    );
+    const navPayload = {
+      videoId: track.videoId,
+      playlistId: currentPlaylistId,
+      index: track.index,
+      title: track.title || ""
+    };
 
-    // page-bridge.js handles Tier 1 yt-navigate -> Tier 2 loadVideoById -> Tier 3 beforeunload-guarded navigation
+    injectPageBridge();
+    if (typeof window.__rawshuffleDirectNavigate === "function") {
+      // Same-world synchronous dispatch (Userscripts / iOS / Android) preserves Safari user activation!
+      window.__rawshuffleDirectNavigate(navPayload);
+    } else {
+      window.postMessage(
+        {
+          type: "RAWSHUFFLE_SPA_NAVIGATE",
+          ...navPayload
+        },
+        window.location.origin
+      );
+    }
+
     setTimeout(() => {
       isNavigating = false;
       window.postMessage({ type: "RAWSHUFFLE_GET_PLAYER_STATE" }, window.location.origin);
-    }, 1400);
+    }, isYouTubeMusic ? 2200 : 1400);
   }
 
   async function playNextRandomTrack() {
@@ -1635,35 +1656,61 @@
 
     let attempts = 0;
     let showedBlockedHint = false;
+    const findSafePlayOnlyButton = () => {
+      const candidates = document.querySelectorAll(
+        '.ytp-play-button, .ytp-large-play-button, ytmusic-player-bar #play-pause-button, button[aria-label="Play video"], .player-controls-middle button[aria-label*="Play" i]'
+      );
+      for (const btn of candidates) {
+        const rect = btn.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        const label = ((btn.getAttribute("aria-label") || btn.getAttribute("title") || "")).toLowerCase();
+        // NEVER click a toggle button if it currently says "Pause" (would pause a loading track!)
+        if (label.includes("pause")) continue;
+        if (label.includes("play") || btn.classList.contains("ytp-large-play-button")) {
+          return btn;
+        }
+      }
+      return null;
+    };
+
     const tryPlay = () => {
+      if (window.__rsUserPaused) return;
       attempts++;
       const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
       autoDismissBlockingPopups();
       ensureUnmuted();
       if (video) {
+        if (!video.paused && !video.ended) return;
         if (video.paused) {
           try {
             window.postMessage({ type: "RAWSHUFFLE_FORCE_PLAY" }, window.location.origin);
           } catch (_) {}
-          video.play().catch((err) => {
-            const playBtn = document.querySelector(
-              '.ytp-play-button, .ytp-large-play-button, ytmusic-player-bar #play-pause-button, button[aria-label="Play video"], .player-controls-middle button[aria-label*="Play" i]'
-            );
-            if (playBtn && video.paused) {
-              try { playBtn.click(); } catch (_) {}
-            } else if (err?.name === "NotAllowedError" && !showedBlockedHint) {
-              showedBlockedHint = true;
-              showToast("Browser paused autoplay — press Play once (future skips will autoplay automatically).");
-            }
-          });
+          const pr = video.play();
+          if (pr && typeof pr.catch === "function") {
+            pr.catch((err) => {
+              // AbortError happens normally while YouTube Music swaps MediaSource streams — do not click toggle buttons!
+              if (err?.name === "AbortError") return;
+              if (video.readyState >= 1 && video.paused && !window.__rsUserPaused) {
+                const playBtn = findSafePlayOnlyButton();
+                if (playBtn) {
+                  try { playBtn.click(); } catch (_) {}
+                  return;
+                }
+              }
+              if (err?.name === "NotAllowedError" && !showedBlockedHint && attempts >= 4) {
+                showedBlockedHint = true;
+                showToast("Safari paused autoplay — tap Play once to unlock playback.");
+              }
+            });
+          }
         }
         if (!video.paused) return;
       }
-      if (attempts < 16) {
-        setTimeout(tryPlay, 250);
+      if (attempts < 18) {
+        setTimeout(tryPlay, 280);
       }
     };
-    setTimeout(tryPlay, 200);
+    setTimeout(tryPlay, 220);
   }
 
   // -------------------------------------------------------------------------
@@ -2439,6 +2486,26 @@
     await handlePageChange();
 
     window.addEventListener("yt-navigate-finish", () => handlePageChange());
+
+    // Recover cleanly on Safari browser Back/Forward (popstate) and bfcache restore (pageshow)
+    window.addEventListener("popstate", () => {
+      isNavigating = false;
+      livePlayerVideoId = null;
+      setTimeout(() => {
+        window.postMessage({ type: "RAWSHUFFLE_GET_PLAYER_STATE" }, window.location.origin);
+        handlePageChange();
+      }, 420);
+    });
+
+    window.addEventListener("pageshow", (e) => {
+      if (e.persisted) {
+        isNavigating = false;
+        attachedVideo = null;
+        livePlayerVideoId = null;
+        window.postMessage({ type: "RAWSHUFFLE_GET_PLAYER_STATE" }, window.location.origin);
+        handlePageChange();
+      }
+    });
 
     window.postMessage({ type: "RAWSHUFFLE_GET_PLAYER_STATE" }, window.location.origin);
 

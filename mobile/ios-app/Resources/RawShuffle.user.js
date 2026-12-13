@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         RawShuffle — True Random YouTube & YT Music Playlist Shuffle
 // @namespace    https://github.com/ZEKEyo/RawShuffle
-// @version      1.2.7
-// @description  True unbiased CSPRNG random shuffle for YouTube & YouTube Music playlists of any size (Play/Pause bar, Safari SPA autoplay, PiP fix, YT Music native controls).
+// @version      1.3.1
+// @description  True unbiased CSPRNG random shuffle for YouTube & YouTube Music playlists of any size (Safari YT Music autoplay & SPA sync, Play/Pause bar, PiP).
 // @author       Ezekiel Motz (ZEKEyo)
 // @match        https://www.youtube.com/*
 // @match        https://m.youtube.com/*
@@ -32,7 +32,7 @@
     if (document.getElementById("rawshuffle-styles")) return;
     const style = document.createElement("style");
     style.id = "rawshuffle-styles";
-    style.textContent = "#rawshuffle-bar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  margin: 8px 0 4px 0;\n  padding: 6px 10px;\n  border-radius: 10px;\n  font-family: \"Roboto\", \"Inter\", system-ui, -apple-system, sans-serif;\n  font-size: 12px;\n  font-weight: 600;\n  transition: all 0.18s ease;\n  box-sizing: border-box;\n  width: 100%;\n}\n\n#rawshuffle-bar.rawshuffle-floating {\n  position: fixed;\n  bottom: 20px;\n  right: 20px;\n  width: auto;\n  z-index: 99999;\n  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);\n}\n\n#rawshuffle-bar.is-active {\n  background: rgba(16, 185, 129, 0.16);\n  border: 1px solid rgba(16, 185, 129, 0.7);\n  color: #a7f3d0;\n}\n\n#rawshuffle-bar.is-inactive {\n  background: rgba(255, 255, 255, 0.08);\n  border: 1px solid rgba(255, 255, 255, 0.18);\n  color: #e5e7eb;\n}\n\n#rawshuffle-bar .rs-btn {\n  display: inline-flex;\n  align-items: center;\n  gap: 7px;\n  background: transparent;\n  border: none;\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n  padding: 2px 0;\n  text-align: left;\n}\n\n#rawshuffle-bar .rs-check {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 16px;\n  height: 16px;\n  border-radius: 50%;\n  background: #10b981;\n  color: #052e16;\n  font-size: 11px;\n  font-weight: 800;\n  flex-shrink: 0;\n}\n\n#rawshuffle-bar .rs-dot {\n  width: 9px;\n  height: 9px;\n  border-radius: 50%;\n  background: #6b7280;\n  flex-shrink: 0;\n}\n\n#rawshuffle-bar .rs-controls {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n}\n\n#rawshuffle-bar .rs-icon-btn {\n  background: rgba(255, 255, 255, 0.1);\n  border: 1px solid rgba(255, 255, 255, 0.15);\n  color: #ffffff;\n  border-radius: 6px;\n  padding: 3px 7px;\n  font-size: 12px;\n  cursor: pointer;\n  transition: background 0.15s ease;\n}\n\n#rawshuffle-bar .rs-icon-btn:hover {\n  background: rgba(16, 185, 129, 0.4);\n}\n\n#rawshuffle-toast {\n  position: fixed;\n  bottom: 72px;\n  right: 20px;\n  background: #111827;\n  color: #a7f3d0;\n  border: 1px solid #10b981;\n  padding: 10px 14px;\n  border-radius: 10px;\n  font-family: system-ui, sans-serif;\n  font-size: 13px;\n  font-weight: 500;\n  z-index: 100000;\n  opacity: 0;\n  pointer-events: none;\n  transform: translateY(8px);\n  transition: opacity 0.2s ease, transform 0.2s ease;\n}\n\n#rawshuffle-toast.show {\n  opacity: 1;\n  transform: translateY(0);\n}\n\n#rawshuffle-bar.rawshuffle-spotify-floating {\n  bottom: 102px;\n  right: 20px;\n  backdrop-filter: blur(10px);\n  background: rgba(15, 23, 42, 0.92);\n}\n\n#rawshuffle-bar.rawshuffle-spotify-floating.is-active {\n  background: rgba(6, 46, 32, 0.94);\n  border-color: rgba(16, 185, 129, 0.85);\n}\n\n#rawshuffle-bar.rawshuffle-spotify-floating.is-dragging {\n  transition: none !important;\n  cursor: grabbing;\n  user-select: none;\n  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);\n}\n\n#rawshuffle-bar .rs-drag-handle {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  padding: 2px 4px;\n  margin-right: 2px;\n  border-radius: 5px;\n  color: rgba(226, 232, 240, 0.65);\n  cursor: grab;\n  user-select: none;\n  font-size: 13px;\n  letter-spacing: -2px;\n  line-height: 1;\n  touch-action: none;\n}\n\n#rawshuffle-bar .rs-drag-handle:hover {\n  color: #ffffff;\n  background: rgba(255, 255, 255, 0.1);\n}\n\n#rawshuffle-bar .rs-drag-handle:active {\n  cursor: grabbing;\n}\n\n#rawshuffle-bar .rs-icon-btn.rs-hide:hover {\n  background: rgba(239, 68, 68, 0.45);\n}\n\n/* Instant Playlist Search Modal */\n#rawshuffle-search-backdrop {\n  position: fixed;\n  inset: 0;\n  background: rgba(2, 6, 23, 0.68);\n  backdrop-filter: blur(4px);\n  z-index: 2147483646;\n  display: flex;\n  align-items: flex-start;\n  justify-content: center;\n  padding-top: min(14vh, 110px);\n  font-family: \"Inter\", \"Roboto\", system-ui, -apple-system, sans-serif;\n  box-sizing: border-box;\n}\n\n#rawshuffle-search-modal {\n  width: min(540px, calc(100vw - 32px));\n  max-height: 72vh;\n  background: #0f172a;\n  color: #f8fafc;\n  border: 1px solid rgba(16, 185, 129, 0.6);\n  border-radius: 14px;\n  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);\n  display: flex;\n  flex-direction: column;\n  overflow: hidden;\n  box-sizing: border-box;\n}\n\n.rs-search-header {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 12px 14px;\n  border-bottom: 1px solid #1e293b;\n  background: #111827;\n}\n\n.rs-search-icon {\n  font-size: 14px;\n  opacity: 0.8;\n  flex-shrink: 0;\n}\n\n.rs-search-input {\n  flex: 1;\n  min-width: 0;\n  background: transparent;\n  border: none;\n  outline: none;\n  color: #f8fafc;\n  font-size: 14px;\n  font-family: inherit;\n}\n\n.rs-search-input::placeholder {\n  color: #64748b;\n}\n\n.rs-search-count {\n  font-size: 11px;\n  font-weight: 600;\n  color: #94a3b8;\n  background: #1e293b;\n  border: 1px solid #334155;\n  border-radius: 999px;\n  padding: 3px 8px;\n  white-space: nowrap;\n  flex-shrink: 0;\n}\n\n.rs-search-close {\n  background: transparent;\n  border: 1px solid transparent;\n  color: #94a3b8;\n  border-radius: 6px;\n  width: 26px;\n  height: 26px;\n  font-size: 13px;\n  cursor: pointer;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex-shrink: 0;\n}\n\n.rs-search-close:hover {\n  background: #1e293b;\n  color: #f8fafc;\n}\n\n.rs-search-results {\n  overflow-y: auto;\n  flex: 1;\n  padding: 6px;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n\n.rs-search-row {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  width: 100%;\n  text-align: left;\n  background: transparent;\n  border: 1px solid transparent;\n  border-radius: 8px;\n  padding: 8px 10px;\n  color: #e2e8f0;\n  font-family: inherit;\n  font-size: 13px;\n  cursor: pointer;\n  box-sizing: border-box;\n}\n\n.rs-search-row:hover,\n.rs-search-row.is-selected {\n  background: rgba(16, 185, 129, 0.16);\n  border-color: rgba(16, 185, 129, 0.45);\n  color: #ffffff;\n}\n\n.rs-search-row.is-playing .rs-search-num {\n  color: #34d399;\n}\n\n.rs-search-num {\n  font-family: ui-monospace, monospace;\n  font-size: 11.5px;\n  color: #64748b;\n  min-width: 44px;\n  flex-shrink: 0;\n}\n\n.rs-search-title {\n  flex: 1;\n  min-width: 0;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.rs-search-now {\n  font-size: 10.5px;\n  font-weight: 700;\n  color: #34d399;\n  background: rgba(16, 185, 129, 0.18);\n  border: 1px solid rgba(16, 185, 129, 0.5);\n  border-radius: 999px;\n  padding: 2px 7px;\n  flex-shrink: 0;\n}\n\n.rs-search-empty {\n  padding: 28px 16px;\n  text-align: center;\n  color: #94a3b8;\n  font-size: 13px;\n}\n\n.rs-search-footer {\n  padding: 8px 14px;\n  font-size: 11px;\n  color: #64748b;\n  border-top: 1px solid #1e293b;\n  background: #111827;\n}\n\n.rs-search-text {\n  flex: 1;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n\n.rs-search-sub {\n  font-size: 11.5px;\n  color: #94a3b8;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.rs-search-row.is-selected .rs-search-sub,\n.rs-search-row:hover .rs-search-sub {\n  color: #cbd5e1;\n}\n\n\n/* Floating Movable Bar for YouTube Music & Optional Desktop YouTube */\n#rawshuffle-bar.rawshuffle-ytmusic-floating,\n#rawshuffle-bar.rawshuffle-yt-floating {\n  position: fixed;\n  bottom: 92px;\n  right: 18px;\n  width: auto;\n  max-width: calc(100vw - 24px);\n  z-index: 2147483000;\n  padding: 7px 11px;\n  border-radius: 12px;\n  backdrop-filter: blur(10px);\n  -webkit-backdrop-filter: blur(10px);\n  background: rgba(15, 23, 42, 0.94);\n  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);\n}\n\n#rawshuffle-bar.rawshuffle-yt-floating {\n  bottom: 24px;\n}\n\n#rawshuffle-bar.rawshuffle-ytmusic-floating.is-active,\n#rawshuffle-bar.rawshuffle-yt-floating.is-active {\n  background: rgba(6, 46, 32, 0.95);\n  border-color: rgba(16, 185, 129, 0.88);\n}\n\n#rawshuffle-bar.rawshuffle-floating.is-dragging {\n  transition: none !important;\n  cursor: grabbing;\n  user-select: none;\n  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);\n}\n\n#rawshuffle-bar.rawshuffle-collapsed {\n  padding: 5px 9px !important;\n  gap: 5px !important;\n  border-radius: 999px !important;\n}\n\n#rawshuffle-bar .rs-icon-btn.rs-collapse:hover {\n  background: rgba(239, 68, 68, 0.42);\n}\n\n/* Mobile & LiveContainer Responsive Movable Bar (always shows track # + crisp buttons) */\n#rawshuffle-bar.rawshuffle-floating.rawshuffle-mobile {\n  position: fixed;\n  right: 10px;\n  left: auto;\n  bottom: calc(64px + env(safe-area-inset-bottom, 0px));\n  width: fit-content;\n  max-width: calc(100vw - 16px);\n  z-index: 2147483000;\n  padding: 6px 8px;\n  gap: 5px;\n  border-radius: 14px;\n  background: rgba(15, 23, 42, 0.95);\n  backdrop-filter: blur(10px);\n  -webkit-backdrop-filter: blur(10px);\n  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);\n  font-size: 12px;\n}\n\n#rawshuffle-bar.rawshuffle-floating.rawshuffle-mobile.is-active {\n  background: rgba(6, 46, 32, 0.96);\n  border-color: rgba(16, 185, 129, 0.9);\n}\n\n#rawshuffle-bar.rawshuffle-mobile .rs-drag-handle {\n  padding: 4px 3px;\n  margin-right: 0;\n  font-size: 14px;\n  min-width: 18px;\n  min-height: 28px;\n  touch-action: none;\n}\n\n#rawshuffle-bar.rawshuffle-mobile .rs-btn {\n  gap: 5px;\n  min-height: 30px;\n  flex-shrink: 0;\n}\n\n#rawshuffle-bar.rawshuffle-mobile .rs-pos-compact {\n  white-space: nowrap;\n  flex-shrink: 0;\n  font-variant-numeric: tabular-nums;\n  font-size: 12px;\n  font-weight: 700;\n}\n\n#rawshuffle-bar.rawshuffle-mobile .rs-controls {\n  gap: 3px;\n  flex-shrink: 0;\n}\n\n#rawshuffle-bar.rawshuffle-mobile .rs-icon-btn {\n  min-width: 27px;\n  min-height: 29px;\n  padding: 3px 4px;\n  font-size: 12px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  border-radius: 8px;\n  flex-shrink: 0;\n}\n\n@media (max-width: 640px) {\n  #rawshuffle-toast {\n    left: 12px;\n    right: 12px;\n    bottom: calc(114px + env(safe-area-inset-bottom, 0px));\n    text-align: center;\n  }\n\n  #rawshuffle-search-backdrop {\n    padding-top: max(16px, env(safe-area-inset-top, 16px));\n  }\n\n  #rawshuffle-search-modal {\n    width: calc(100vw - 20px);\n    max-height: 80vh;\n  }\n\n  /* 16px prevents iOS Safari automatic viewport zoom on input focus */\n  .rs-search-input {\n    font-size: 16px;\n  }\n\n  .rs-search-row {\n    padding: 11px 12px;\n    font-size: 14px;\n  }\n\n  .rs-search-close {\n    width: 34px;\n    height: 34px;\n    font-size: 15px;\n  }\n}\n\n/* Standalone Userscript / iOS App Settings Modal */\n#rawshuffle-settings-backdrop {\n  position: fixed;\n  inset: 0;\n  background: rgba(2, 6, 23, 0.72);\n  backdrop-filter: blur(4px);\n  -webkit-backdrop-filter: blur(4px);\n  z-index: 2147483647;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 16px;\n  font-family: \"Inter\", \"Roboto\", system-ui, -apple-system, sans-serif;\n  box-sizing: border-box;\n}\n#rawshuffle-settings-modal {\n  width: min(440px, calc(100vw - 24px));\n  background: #0f172a;\n  color: #f8fafc;\n  border: 1px solid rgba(16, 185, 129, 0.65);\n  border-radius: 14px;\n  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);\n  overflow: hidden;\n  box-sizing: border-box;\n}\n.rs-settings-body {\n  padding: 12px 14px;\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n.rs-setting-item {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  cursor: pointer;\n}\n.rs-setting-text { flex: 1; min-width: 0; }\n.rs-setting-title { font-size: 14px; font-weight: 600; color: #f8fafc; }\n.rs-setting-desc { font-size: 12px; color: #94a3b8; margin-top: 2px; line-height: 1.35; }\n.rs-setting-checkbox { width: 22px; height: 22px; accent-color: #10b981; flex-shrink: 0; }\n.rs-settings-actions {\n  display: flex;\n  gap: 6px;\n  padding-top: 6px;\n  border-top: 1px solid #1e293b;\n}\n.rs-action-btn {\n  flex: 1;\n  background: #1e293b;\n  color: #e2e8f0;\n  border: 1px solid #334155;\n  border-radius: 8px;\n  padding: 9px 8px;\n  font-size: 12px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n.rs-action-pip {\n  background: rgba(16, 185, 129, 0.2);\n  border-color: rgba(16, 185, 129, 0.6);\n  color: #6ee7b7;\n}\n";
+    style.textContent = "#rawshuffle-bar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  margin: 8px 0 4px 0;\n  padding: 6px 10px;\n  border-radius: 10px;\n  font-family: \"Roboto\", \"Inter\", system-ui, -apple-system, sans-serif;\n  font-size: 12px;\n  font-weight: 600;\n  transition: all 0.18s ease;\n  box-sizing: border-box;\n  width: 100%;\n}\n\n#rawshuffle-bar.rawshuffle-floating {\n  position: fixed;\n  bottom: 20px;\n  right: 20px;\n  width: auto;\n  z-index: 99999;\n  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);\n}\n\n#rawshuffle-bar.is-active {\n  background: rgba(16, 185, 129, 0.16);\n  border: 1px solid rgba(16, 185, 129, 0.7);\n  color: #a7f3d0;\n}\n\n#rawshuffle-bar.is-inactive {\n  background: rgba(255, 255, 255, 0.08);\n  border: 1px solid rgba(255, 255, 255, 0.18);\n  color: #e5e7eb;\n}\n\n#rawshuffle-bar .rs-btn {\n  display: inline-flex;\n  align-items: center;\n  gap: 7px;\n  background: transparent;\n  border: none;\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n  padding: 2px 0;\n  text-align: left;\n}\n\n#rawshuffle-bar .rs-check {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 16px;\n  height: 16px;\n  border-radius: 50%;\n  background: #10b981;\n  color: #052e16;\n  font-size: 11px;\n  font-weight: 800;\n  flex-shrink: 0;\n}\n\n#rawshuffle-bar .rs-dot {\n  width: 9px;\n  height: 9px;\n  border-radius: 50%;\n  background: #6b7280;\n  flex-shrink: 0;\n}\n\n#rawshuffle-bar .rs-controls {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n}\n\n#rawshuffle-bar .rs-icon-btn {\n  background: rgba(255, 255, 255, 0.1);\n  border: 1px solid rgba(255, 255, 255, 0.15);\n  color: #ffffff;\n  border-radius: 6px;\n  padding: 3px 7px;\n  font-size: 12px;\n  cursor: pointer;\n  transition: background 0.15s ease;\n}\n\n#rawshuffle-bar .rs-icon-btn:hover {\n  background: rgba(16, 185, 129, 0.4);\n}\n\n#rawshuffle-toast {\n  position: fixed;\n  bottom: 72px;\n  right: 20px;\n  background: #111827;\n  color: #a7f3d0;\n  border: 1px solid #10b981;\n  padding: 10px 14px;\n  border-radius: 10px;\n  font-family: system-ui, sans-serif;\n  font-size: 13px;\n  font-weight: 500;\n  z-index: 100000;\n  opacity: 0;\n  pointer-events: none;\n  transform: translateY(8px);\n  transition: opacity 0.2s ease, transform 0.2s ease;\n}\n\n#rawshuffle-toast.show {\n  opacity: 1;\n  transform: translateY(0);\n}\n\n#rawshuffle-bar.rawshuffle-spotify-floating {\n  bottom: 102px;\n  right: 20px;\n  backdrop-filter: blur(10px);\n  background: rgba(15, 23, 42, 0.92);\n}\n\n#rawshuffle-bar.rawshuffle-spotify-floating.is-active {\n  background: rgba(6, 46, 32, 0.94);\n  border-color: rgba(16, 185, 129, 0.85);\n}\n\n#rawshuffle-bar.rawshuffle-spotify-floating.is-dragging {\n  transition: none !important;\n  cursor: grabbing;\n  user-select: none;\n  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);\n}\n\n#rawshuffle-bar .rs-drag-handle {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  padding: 2px 4px;\n  margin-right: 2px;\n  border-radius: 5px;\n  color: rgba(226, 232, 240, 0.65);\n  cursor: grab;\n  user-select: none;\n  font-size: 13px;\n  letter-spacing: -2px;\n  line-height: 1;\n  touch-action: none;\n}\n\n#rawshuffle-bar .rs-drag-handle:hover {\n  color: #ffffff;\n  background: rgba(255, 255, 255, 0.1);\n}\n\n#rawshuffle-bar .rs-drag-handle:active {\n  cursor: grabbing;\n}\n\n#rawshuffle-bar .rs-icon-btn.rs-hide:hover {\n  background: rgba(239, 68, 68, 0.45);\n}\n\n/* Instant Playlist Search Modal */\n#rawshuffle-search-backdrop {\n  position: fixed;\n  inset: 0;\n  background: rgba(2, 6, 23, 0.68);\n  backdrop-filter: blur(4px);\n  z-index: 2147483646;\n  display: flex;\n  align-items: flex-start;\n  justify-content: center;\n  padding-top: min(14vh, 110px);\n  font-family: \"Inter\", \"Roboto\", system-ui, -apple-system, sans-serif;\n  box-sizing: border-box;\n}\n\n#rawshuffle-search-modal {\n  width: min(540px, calc(100vw - 32px));\n  max-height: 72vh;\n  background: #0f172a;\n  color: #f8fafc;\n  border: 1px solid rgba(16, 185, 129, 0.6);\n  border-radius: 14px;\n  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);\n  display: flex;\n  flex-direction: column;\n  overflow: hidden;\n  box-sizing: border-box;\n}\n\n.rs-search-header {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 12px 14px;\n  border-bottom: 1px solid #1e293b;\n  background: #111827;\n}\n\n.rs-search-icon {\n  font-size: 14px;\n  opacity: 0.8;\n  flex-shrink: 0;\n}\n\n.rs-search-input {\n  flex: 1;\n  min-width: 0;\n  background: transparent;\n  border: none;\n  outline: none;\n  color: #f8fafc;\n  font-size: 14px;\n  font-family: inherit;\n}\n\n.rs-search-input::placeholder {\n  color: #64748b;\n}\n\n.rs-search-count {\n  font-size: 11px;\n  font-weight: 600;\n  color: #94a3b8;\n  background: #1e293b;\n  border: 1px solid #334155;\n  border-radius: 999px;\n  padding: 3px 8px;\n  white-space: nowrap;\n  flex-shrink: 0;\n}\n\n.rs-search-close {\n  background: transparent;\n  border: 1px solid transparent;\n  color: #94a3b8;\n  border-radius: 6px;\n  width: 26px;\n  height: 26px;\n  font-size: 13px;\n  cursor: pointer;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  flex-shrink: 0;\n}\n\n.rs-search-close:hover {\n  background: #1e293b;\n  color: #f8fafc;\n}\n\n.rs-search-results {\n  overflow-y: auto;\n  flex: 1;\n  padding: 6px;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n\n.rs-search-row {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  width: 100%;\n  text-align: left;\n  background: transparent;\n  border: 1px solid transparent;\n  border-radius: 8px;\n  padding: 8px 10px;\n  color: #e2e8f0;\n  font-family: inherit;\n  font-size: 13px;\n  cursor: pointer;\n  box-sizing: border-box;\n}\n\n.rs-search-row:hover,\n.rs-search-row.is-selected {\n  background: rgba(16, 185, 129, 0.16);\n  border-color: rgba(16, 185, 129, 0.45);\n  color: #ffffff;\n}\n\n.rs-search-row.is-playing .rs-search-num {\n  color: #34d399;\n}\n\n.rs-search-num {\n  font-family: ui-monospace, monospace;\n  font-size: 11.5px;\n  color: #64748b;\n  min-width: 44px;\n  flex-shrink: 0;\n}\n\n.rs-search-title {\n  flex: 1;\n  min-width: 0;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.rs-search-now {\n  font-size: 10.5px;\n  font-weight: 700;\n  color: #34d399;\n  background: rgba(16, 185, 129, 0.18);\n  border: 1px solid rgba(16, 185, 129, 0.5);\n  border-radius: 999px;\n  padding: 2px 7px;\n  flex-shrink: 0;\n}\n\n.rs-search-empty {\n  padding: 28px 16px;\n  text-align: center;\n  color: #94a3b8;\n  font-size: 13px;\n}\n\n.rs-search-footer {\n  padding: 8px 14px;\n  font-size: 11px;\n  color: #64748b;\n  border-top: 1px solid #1e293b;\n  background: #111827;\n}\n\n.rs-search-text {\n  flex: 1;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n\n.rs-search-sub {\n  font-size: 11.5px;\n  color: #94a3b8;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.rs-search-row.is-selected .rs-search-sub,\n.rs-search-row:hover .rs-search-sub {\n  color: #cbd5e1;\n}\n\n\n/* Floating Movable Bar for YouTube Music & Optional Desktop YouTube */\n#rawshuffle-bar.rawshuffle-ytmusic-floating,\n#rawshuffle-bar.rawshuffle-yt-floating {\n  position: fixed;\n  bottom: 92px;\n  right: 18px;\n  width: auto;\n  max-width: calc(100vw - 24px);\n  z-index: 2147483000;\n  padding: 7px 11px;\n  border-radius: 12px;\n  backdrop-filter: blur(10px);\n  -webkit-backdrop-filter: blur(10px);\n  background: rgba(15, 23, 42, 0.94);\n  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);\n}\n\n#rawshuffle-bar.rawshuffle-yt-floating {\n  bottom: 24px;\n}\n\n#rawshuffle-bar.rawshuffle-ytmusic-floating.is-active,\n#rawshuffle-bar.rawshuffle-yt-floating.is-active {\n  background: rgba(6, 46, 32, 0.95);\n  border-color: rgba(16, 185, 129, 0.88);\n}\n\n#rawshuffle-bar.rawshuffle-floating.is-dragging {\n  transition: none !important;\n  cursor: grabbing;\n  user-select: none;\n  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);\n}\n\n#rawshuffle-bar.rawshuffle-collapsed {\n  padding: 5px 9px !important;\n  gap: 5px !important;\n  border-radius: 999px !important;\n}\n\n#rawshuffle-bar .rs-icon-btn.rs-collapse:hover {\n  background: rgba(239, 68, 68, 0.42);\n}\n\n/* Mobile & LiveContainer Responsive Movable Bar (always shows track # + crisp buttons) */\n#rawshuffle-bar.rawshuffle-floating.rawshuffle-mobile {\n  position: fixed;\n  right: 10px;\n  left: auto;\n  bottom: calc(64px + env(safe-area-inset-bottom, 0px));\n  width: fit-content;\n  max-width: calc(100vw - 16px);\n  z-index: 2147483000;\n  padding: 6px 8px;\n  gap: 5px;\n  border-radius: 14px;\n  background: rgba(15, 23, 42, 0.95);\n  backdrop-filter: blur(10px);\n  -webkit-backdrop-filter: blur(10px);\n  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);\n  font-size: 12px;\n}\n\n#rawshuffle-bar.rawshuffle-floating.rawshuffle-mobile.is-active {\n  background: rgba(6, 46, 32, 0.96);\n  border-color: rgba(16, 185, 129, 0.9);\n}\n\n#rawshuffle-bar.rawshuffle-mobile .rs-drag-handle {\n  padding: 4px 3px;\n  margin-right: 0;\n  font-size: 14px;\n  min-width: 18px;\n  min-height: 28px;\n  touch-action: none;\n}\n\n#rawshuffle-bar.rawshuffle-mobile .rs-btn {\n  gap: 5px;\n  min-height: 30px;\n  flex-shrink: 0;\n}\n\n#rawshuffle-bar.rawshuffle-mobile .rs-pos-compact {\n  white-space: nowrap;\n  flex-shrink: 0;\n  font-variant-numeric: tabular-nums;\n  font-size: 12px;\n  font-weight: 700;\n}\n\n#rawshuffle-bar.rawshuffle-mobile .rs-controls {\n  gap: 3px;\n  flex-shrink: 0;\n}\n\n#rawshuffle-bar.rawshuffle-mobile .rs-icon-btn {\n  min-width: 27px;\n  min-height: 29px;\n  padding: 3px 4px;\n  font-size: 12px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  border-radius: 8px;\n  flex-shrink: 0;\n}\n\n@media (max-width: 640px) {\n  #rawshuffle-toast {\n    left: 12px;\n    right: 12px;\n    bottom: calc(114px + env(safe-area-inset-bottom, 0px));\n    text-align: center;\n  }\n\n  #rawshuffle-search-backdrop {\n    padding-top: max(16px, env(safe-area-inset-top, 16px));\n  }\n\n  #rawshuffle-search-modal {\n    width: calc(100vw - 20px);\n    max-height: 80vh;\n  }\n\n  /* 16px prevents iOS Safari automatic viewport zoom on input focus */\n  .rs-search-input {\n    font-size: 16px;\n  }\n\n  .rs-search-row {\n    padding: 11px 12px;\n    font-size: 14px;\n  }\n\n  .rs-search-close {\n    width: 34px;\n    height: 34px;\n    font-size: 15px;\n  }\n}\n\n/* Standalone Userscript / iOS App / Android App Settings Modal */\n#rawshuffle-settings-backdrop {\n  position: fixed;\n  inset: 0;\n  background: rgba(2, 6, 23, 0.72);\n  backdrop-filter: blur(4px);\n  -webkit-backdrop-filter: blur(4px);\n  z-index: 2147483647;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 16px;\n  font-family: \"Inter\", \"Roboto\", system-ui, -apple-system, sans-serif;\n  box-sizing: border-box;\n}\n#rawshuffle-settings-modal {\n  width: min(440px, calc(100vw - 24px));\n  background: #0f172a;\n  color: #f8fafc;\n  border: 1px solid rgba(16, 185, 129, 0.65);\n  border-radius: 14px;\n  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);\n  overflow: hidden;\n  box-sizing: border-box;\n}\n.rs-settings-body {\n  padding: 12px 14px;\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n.rs-setting-item {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n  cursor: pointer;\n}\n.rs-setting-text { flex: 1; min-width: 0; }\n.rs-setting-title { font-size: 14px; font-weight: 600; color: #f8fafc; }\n.rs-setting-desc { font-size: 12px; color: #94a3b8; margin-top: 2px; line-height: 1.35; }\n.rs-setting-checkbox { width: 22px; height: 22px; accent-color: #10b981; flex-shrink: 0; }\n.rs-settings-actions {\n  display: flex;\n  gap: 6px;\n  padding-top: 6px;\n  border-top: 1px solid #1e293b;\n}\n.rs-action-btn {\n  flex: 1;\n  background: #1e293b;\n  color: #e2e8f0;\n  border: 1px solid #334155;\n  border-radius: 8px;\n  padding: 9px 8px;\n  font-size: 12px;\n  font-weight: 600;\n  cursor: pointer;\n  white-space: nowrap;\n}\n.rs-action-pip {\n  background: rgba(16, 185, 129, 0.2);\n  border-color: rgba(16, 185, 129, 0.6);\n  color: #6ee7b7;\n}\n";
     (document.head || document.documentElement).appendChild(style);
   }
   if (document.head || document.documentElement) injectStyles();
@@ -116,14 +116,15 @@
 /**
  * RawShuffle Page Bridge (runs in YouTube / YT Music MAIN world at document_start)
  * 1. Triggers full native SPA navigation (ytd-app, ytm-app, ytmusic-app) so video, audio,
- *    title, comments, lyrics, and playlist state ALWAYS stay in sync (zero reload on m.youtube.com
- *    so iOS Safari keeps autoplay & audio unlocked!).
- * 2. Hooks MediaSession.prototype.setActionHandler AND player.nextVideo/previousVideo so
+ *    title, thumbnail, comments, lyrics, and playlist state ALWAYS stay in sync without page reloads.
+ * 2. Exposes synchronous window.__rawshuffleDirectNavigate for Userscript / iOS / Android builds so
+ *    Safari keeps user-gesture autoplay unlocked.
+ * 3. Hooks MediaSession.prototype.setActionHandler AND player.nextVideo/previousVideo so
  *    native YT Music controls, PiP, CarPlay/Bluetooth steering-wheel buttons, and media keys
  *    always route through RawShuffle.
- * 3. Suppresses YouTube Music's "Leave site?" beforeunload prompt during intentional skips.
- * 4. Reports live HTML5 player videoId for YouTube Music & Mobile YouTube.
- * 5. Reads live window.ytcfg.data_ for authenticated private playlists, Liked Videos, and YouTube Music.
+ * 4. Recovers cleanly from Safari Back/Forward (popstate) & bfcache (pageshow) on YouTube Music.
+ * 5. Suppresses YouTube Music's "Leave site?" beforeunload prompt during intentional skips.
+ * 6. Reads live window.ytcfg.data_ for authenticated private playlists, Liked Videos, and YouTube Music.
  */
 (() => {
   if (window.__rawshuffleBridgeReady) return;
@@ -134,6 +135,9 @@
   let navAttemptToken = 0;
   let lastReportedVideoId = null;
   let lastInterceptedPlayerSkipAt = 0;
+  let ytmCoalesceTimer = null;
+  let lastYtmDispatchAt = 0;
+  let popstateRecoveryTimer = null;
 
   const INTERCEPTED_ACTIONS = new Set(["nexttrack", "previoustrack"]);
   const nativeHandlers = { nexttrack: null, previoustrack: null };
@@ -166,13 +170,22 @@
     return null;
   }
 
-  function getLivePlayerVideoId() {
+  function getLivePlayerData() {
     try {
       const p = getLivePlayer();
       const vd = p && typeof p.getVideoData === "function" ? p.getVideoData() : null;
+      if (vd && typeof vd === "object") return vd;
+    } catch (_) {}
+    return null;
+  }
+
+  function getLivePlayerVideoId() {
+    try {
+      const vd = getLivePlayerData();
       if (vd && typeof vd.video_id === "string" && vd.video_id.length === 11) {
         return vd.video_id;
       }
+      const p = getLivePlayer();
       if (p && typeof p.getVideoUrl === "function") {
         const u = new URL(p.getVideoUrl());
         const v = u.searchParams.get("v");
@@ -182,10 +195,30 @@
     return null;
   }
 
+  function getLivePlayerState() {
+    try {
+      const p = getLivePlayer();
+      if (p && typeof p.getPlayerState === "function") {
+        return p.getPlayerState(); // -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued
+      }
+    } catch (_) {}
+    return null;
+  }
+
   function getDisplayedTrackTitle() {
     try {
       if (window.location.hostname === "music.youtube.com") {
-        return document.querySelector("ytmusic-player-bar yt-formatted-string.title")?.textContent?.trim() || "";
+        const selectors = [
+          "ytmusic-player-bar yt-formatted-string.title",
+          "ytmusic-player-bar .title",
+          "ytmusic-player-page .song-title",
+          "ytmusic-player-bar .content-info-wrapper .title"
+        ];
+        for (const sel of selectors) {
+          const t = document.querySelector(sel)?.textContent?.trim();
+          if (t) return t;
+        }
+        return "";
       }
       if (window.location.hostname === "m.youtube.com") {
         return (
@@ -290,6 +323,9 @@
 
   function forcePlayUnmuted() {
     forceUnmutePlayer();
+    const state = getLivePlayerState();
+    // Never fight a player that is already actively playing (1) or buffering (3)
+    if (state === 1 || state === 3) return;
     try {
       const p = getLivePlayer();
       if (p && typeof p.playVideo === "function") {
@@ -299,7 +335,8 @@
     try {
       const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
       if (video && video.paused) {
-        video.play().catch(() => {});
+        const pr = video.play();
+        if (pr && typeof pr.catch === "function") pr.catch(() => {});
       }
     } catch (_) {}
   }
@@ -400,7 +437,7 @@
     }
   }
 
-  // Periodically re-assert MediaSession & player hooks on YT Music (keeps CarPlay/steering wheel controls locked to RawShuffle)
+  // Periodically re-assert MediaSession & player hooks on YT Music
   setInterval(() => {
     if (rawshuffleActive) {
       applyMediaSessionState(true);
@@ -442,21 +479,72 @@
 
   function notifyNavDone(videoId) {
     forcePlayUnmuted();
-    setTimeout(forcePlayUnmuted, 250);
-    setTimeout(forcePlayUnmuted, 750);
+    setTimeout(forcePlayUnmuted, 300);
+    setTimeout(forcePlayUnmuted, 850);
     reportPlayerState(true);
     try {
       window.postMessage({ type: "RAWSHUFFLE_SPA_NAV_DONE", videoId }, window.location.origin);
     } catch (_) {}
   }
 
-  function dispatchPolymerNavigate(appEl, endpoint, isMusic) {
-    try {
-      if (isMusic && typeof appEl.navigate === "function") {
-        appEl.navigate(endpoint);
-        return true;
+  function buildWatchEndpoint(videoId, playlistId, index, isMusic) {
+    const url = `/watch?v=${encodeURIComponent(videoId)}&list=${encodeURIComponent(playlistId)}&index=${index}`;
+    const watchEndpoint = {
+      videoId,
+      playlistId,
+      index: Math.max(0, (index || 1) - 1)
+    };
+    if (isMusic) {
+      watchEndpoint.watchEndpointMusicSupportedConfigs = {
+        watchEndpointMusicConfig: {
+          hasPersistentPlaylistPanel: true
+        }
+      };
+    }
+    return {
+      url,
+      endpoint: {
+        commandMetadata: {
+          webCommandMetadata: {
+            url,
+            webPageType: "WEB_PAGE_TYPE_WATCH",
+            rootVe: 3832
+          }
+        },
+        watchEndpoint
       }
-    } catch (_) {}
+    };
+  }
+
+  function dispatchPolymerNavigate(appEl, endpoint, isMusic) {
+    // On YouTube Music, Polymer's yt-navigate event atomically updates player, player-bar title,
+    // artwork/video surface, lyrics, and Up Next queue without race conditions.
+    if (isMusic) {
+      try {
+        if (typeof appEl.fire === "function") {
+          appEl.fire("yt-navigate", { endpoint });
+          return true;
+        }
+      } catch (_) {}
+      try {
+        appEl.dispatchEvent(
+          new CustomEvent("yt-navigate", {
+            bubbles: true,
+            composed: true,
+            detail: { endpoint }
+          })
+        );
+        return true;
+      } catch (_) {}
+      try {
+        if (typeof appEl.navigate === "function") {
+          appEl.navigate(endpoint);
+          return true;
+        }
+      } catch (_) {}
+      return false;
+    }
+
     try {
       if (typeof appEl.fire === "function") {
         appEl.fire("yt-navigate", { endpoint });
@@ -479,7 +567,6 @@
 
   function triggerMobileInPageLink(url, videoId) {
     try {
-      // 1. Prefer an existing playlist item anchor already wired to m.youtube.com's SPA router
       const existing = document.querySelector(`a[href*="/watch?v=${CSS.escape(videoId)}"]`);
       if (existing) {
         existing.click();
@@ -488,7 +575,6 @@
     } catch (_) {}
 
     try {
-      // 2. Create a clean relative anchor inside ytm-app (or body) so m.youtube.com's delegated router intercepts it
       const host = document.querySelector("ytm-app") || document.body;
       if (!host) return false;
       const a = document.createElement("a");
@@ -504,38 +590,142 @@
     }
   }
 
-  function performNavigation({ videoId, playlistId, index }) {
-    const myToken = ++navAttemptToken;
-    const url = `/watch?v=${encodeURIComponent(videoId)}&list=${encodeURIComponent(playlistId)}&index=${index}`;
+  function executeYtmNavigation(ytmApp, { videoId, playlistId, index, title: expectedTitle }, myToken) {
+    const { url, endpoint } = buildWatchEndpoint(videoId, playlistId, index, true);
     const fullUrl = `${window.location.origin}${url}`;
-    const beforeHref = window.location.href;
     const beforeTitle = getDisplayedTrackTitle();
+    lastYtmDispatchAt = Date.now();
+
+    // Unlock audio synchronously inside user gesture before dispatching SPA transition
+    forceUnmutePlayer();
+    try {
+      const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      if (video && video.paused) {
+        const pr = video.play();
+        if (pr && typeof pr.catch === "function") pr.catch(() => {});
+      }
+    } catch (_) {}
+
+    dispatchPolymerNavigate(ytmApp, endpoint, true);
+
+    // Poll cleanly for SPA completion without colliding duplicate yt-navigate calls or Safari-killing hard reloads!
+    let elapsedMs = 0;
+    let retriedOnce = false;
+    let wokePlayer = false;
+
+    const pollYtm = () => {
+      if (myToken !== navAttemptToken) return;
+      elapsedMs += 300;
+
+      const curVid = getLivePlayerVideoId();
+      const state = getLivePlayerState();
+      const curTitle = getDisplayedTrackTitle();
+      const expectedNorm = (expectedTitle || "").trim().toLowerCase();
+      const curNorm = (curTitle || "").trim().toLowerCase();
+      const vdTitle = (getLivePlayerData()?.title || "").trim().toLowerCase();
+
+      const titleMatchesExpected =
+        (expectedNorm && curNorm && (curNorm === expectedNorm || curNorm.includes(expectedNorm) || expectedNorm.includes(curNorm))) ||
+        (vdTitle && curNorm && curNorm === vdTitle);
+      const titleChanged = !beforeTitle || (curTitle && curTitle !== beforeTitle) || titleMatchesExpected;
+
+      // Once player loaded our target videoId, immediately kick play if cued/unstarted/paused (fixes Safari autoplay & black screen!)
+      if (curVid === videoId) {
+        if (!wokePlayer && (state === -1 || state === 2 || state === 5 || state === null)) {
+          wokePlayer = true;
+          forcePlayUnmuted();
+        }
+        if (titleChanged) {
+          notifyNavDone(videoId);
+          return;
+        }
+        // Player switched audio/video, wait up to 2.1s for player-bar title/thumbnail/lyrics to finish painting
+        if (elapsedMs >= 2100 && !retriedOnce) {
+          retriedOnce = true;
+          // Single gentle yt-navigate re-sync so ytmusic-player-page fetches fresh title/thumbnail/lyrics
+          dispatchPolymerNavigate(ytmApp, endpoint, true);
+          setTimeout(pollYtm, 450);
+          return;
+        }
+        if (elapsedMs >= 3900) {
+          notifyNavDone(videoId);
+          return;
+        }
+        setTimeout(pollYtm, 300);
+        return;
+      }
+
+      // Player has not yet switched to target videoId:
+      // Do NOT interrupt if actively buffering (state === 3) unless stalled past 2.4s
+      if (!retriedOnce && elapsedMs >= (state === 3 ? 2400 : 1500)) {
+        retriedOnce = true;
+        try {
+          if (typeof ytmApp.navigate === "function") {
+            ytmApp.navigate(endpoint);
+          } else {
+            dispatchPolymerNavigate(ytmApp, endpoint, true);
+          }
+        } catch (_) {}
+        setTimeout(pollYtm, 350);
+        return;
+      }
+
+      if (elapsedMs >= 4200) {
+        // Absolute last resort only if ytmusic-app completely failed to switch after 4.2s
+        safeLocationNavigate(fullUrl);
+        return;
+      }
+
+      setTimeout(pollYtm, 300);
+    };
+
+    setTimeout(pollYtm, 300);
+  }
+
+  function performNavigation(payload) {
+    const { videoId, playlistId, index } = payload;
+    const myToken = ++navAttemptToken;
     const isMusic = window.location.hostname === "music.youtube.com";
     const isMobile = window.location.hostname === "m.youtube.com";
+    const { url, endpoint } = buildWatchEndpoint(videoId, playlistId, index, isMusic);
+    const fullUrl = `${window.location.origin}${url}`;
+    const beforeHref = window.location.href;
+
+    if (ytmCoalesceTimer) {
+      clearTimeout(ytmCoalesceTimer);
+      ytmCoalesceTimer = null;
+    }
 
     // Unmute immediately inside the user's tap gesture
     forceUnmutePlayer();
 
-    const endpoint = {
-      commandMetadata: {
-        webCommandMetadata: {
-          url,
-          webPageType: "WEB_PAGE_TYPE_WATCH",
-          rootVe: 3832
-        }
-      },
-      watchEndpoint: {
-        videoId,
-        playlistId,
-        index: Math.max(0, (index || 1) - 1)
+    // -----------------------------------------------------------------------
+    // YouTube Music (music.youtube.com):
+    // First tap dispatches IMMEDIATELY (preserves Safari user-gesture autoplay!).
+    // Rapid consecutive taps within 700ms coalesce by 220ms so Polymer /next responses
+    // never collide out of order (prevents black screen, stuck title & missing lyrics).
+    // -----------------------------------------------------------------------
+    if (isMusic) {
+      const ytmApp = document.querySelector("ytmusic-app");
+      if (!ytmApp) {
+        safeLocationNavigate(fullUrl);
+        return;
       }
-    };
+      const msSinceLast = Date.now() - lastYtmDispatchAt;
+      if (msSinceLast < 700) {
+        ytmCoalesceTimer = setTimeout(() => {
+          ytmCoalesceTimer = null;
+          if (myToken !== navAttemptToken) return;
+          executeYtmNavigation(ytmApp, payload, myToken);
+        }, 220);
+      } else {
+        executeYtmNavigation(ytmApp, payload, myToken);
+      }
+      return;
+    }
 
     // -----------------------------------------------------------------------
     // Mobile YouTube (m.youtube.com):
-    // Try ytm-app SPA event first; if URL does NOT change within 140ms (ytm-app often
-    // ignores CustomEvent yt-navigate), trigger an in-page <a> click so m.youtube.com's
-    // delegated SPA router navigates cleanly WITHOUT reloading the page (keeps iOS Safari autoplay unlocked!).
     // -----------------------------------------------------------------------
     if (isMobile) {
       const ytmMobileApp = document.querySelector("ytm-app");
@@ -563,60 +753,15 @@
       return;
     }
 
+    // -----------------------------------------------------------------------
+    // Desktop YouTube (www.youtube.com):
+    // -----------------------------------------------------------------------
     const ytdApp = document.querySelector("ytd-app");
-    const ytmApp = document.querySelector("ytmusic-app");
-    const appEl = ytdApp || ytmApp;
-
-    if (!appEl) {
+    if (!ytdApp) {
       safeLocationNavigate(fullUrl);
       return;
     }
 
-    // -----------------------------------------------------------------------
-    // YouTube Music (music.youtube.com):
-    // -----------------------------------------------------------------------
-    if (isMusic) {
-      dispatchPolymerNavigate(ytmApp, endpoint, true);
-
-      const checkYtmComplete = (attempt) => {
-        if (myToken !== navAttemptToken) return;
-        const curVid = getLivePlayerVideoId();
-        const curTitle = getDisplayedTrackTitle();
-        const titleUpdated = !beforeTitle || (curTitle && curTitle !== beforeTitle);
-
-        if (curVid === videoId && titleUpdated) {
-          notifyNavDone(videoId);
-          return;
-        }
-
-        if (attempt === 1) {
-          try {
-            ytmApp.dispatchEvent(
-              new CustomEvent("yt-navigate", {
-                bubbles: true,
-                composed: true,
-                detail: { endpoint }
-              })
-            );
-          } catch (_) {}
-          setTimeout(() => checkYtmComplete(2), 1100);
-          return;
-        }
-
-        if (curVid !== videoId || !titleUpdated) {
-          safeLocationNavigate(fullUrl);
-        } else {
-          notifyNavDone(videoId);
-        }
-      };
-
-      setTimeout(() => checkYtmComplete(1), 1150);
-      return;
-    }
-
-    // -----------------------------------------------------------------------
-    // Desktop YouTube (www.youtube.com):
-    // -----------------------------------------------------------------------
     dispatchPolymerNavigate(ytdApp, endpoint, false);
 
     setTimeout(() => {
@@ -629,6 +774,38 @@
       }
     }, 950);
   }
+
+  // Browser Back / Forward (popstate) recovery on YouTube Music:
+  // If Safari restores a /watch?v=... URL where ytmusic-app left the player black or stuck on the prior song,
+  // gently re-sync via a single SPA yt-navigate without reloading the page.
+  window.addEventListener("popstate", () => {
+    if (window.location.hostname !== "music.youtube.com") return;
+    if (popstateRecoveryTimer) clearTimeout(popstateRecoveryTimer);
+    popstateRecoveryTimer = setTimeout(() => {
+      popstateRecoveryTimer = null;
+      try {
+        const u = new URL(window.location.href);
+        if (u.pathname !== "/watch") return;
+        const urlVid = u.searchParams.get("v");
+        const urlList = u.searchParams.get("list");
+        const urlIdx = parseInt(u.searchParams.get("index") || "1", 10) || 1;
+        if (!urlVid || urlVid.length !== 11 || !urlList) return;
+        const curVid = getLivePlayerVideoId();
+        const state = getLivePlayerState();
+        if (curVid !== urlVid || state === -1) {
+          const ytmApp = document.querySelector("ytmusic-app");
+          if (ytmApp) {
+            const { endpoint } = buildWatchEndpoint(urlVid, urlList, urlIdx, true);
+            dispatchPolymerNavigate(ytmApp, endpoint, true);
+            setTimeout(forcePlayUnmuted, 450);
+          }
+        }
+      } catch (_) {}
+    }, 450);
+  });
+
+  // Expose synchronous direct navigation for same-world Userscript / iOS / Android builds
+  window.__rawshuffleDirectNavigate = performNavigation;
 
   window.addEventListener("message", (event) => {
     if (event.source !== window) return;
@@ -1165,7 +1342,7 @@
 
   // Inject main-world SPA navigation & ytcfg bridge once
   function injectPageBridge() {
-    // Inline page-bridge already runs in MAIN world for Userscript & LiveContainer builds
+    // Inline page-bridge already runs in MAIN world for Userscript, LiveContainer & Android builds
   }
 
   function requestLiveYtCfg(timeoutMs = 550) {
@@ -1204,20 +1381,25 @@
 
   function syncNativeNowPlaying() {
     try {
-      const handler = window.webkit?.messageHandlers?.rawshuffleNowPlaying;
-      if (!handler) return;
+      const iosHandler = window.webkit?.messageHandlers?.rawshuffleNowPlaying;
+      const androidBridge = window.RawShuffleAndroid;
+      if (!iosHandler && !androidBridge) return;
       const curIdx = getCurrentTrackIndex();
       const track = curIdx >= 0 ? playlistTracks[curIdx] : null;
       const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
-      handler.postMessage({
-        title: track?.title || document.title.replace(/\s*-\s*YouTube(\s+Music)?$/i, "").trim() || "RawShuffle",
-        artist: track?.artist || track?.channel || (isYouTubeMusic ? "YouTube Music" : "YouTube"),
-        playing: Boolean(video && !video.paused && !video.ended),
-        duration: video && Number.isFinite(video.duration) ? video.duration : 0,
-        currentTime: video && Number.isFinite(video.currentTime) ? video.currentTime : 0,
-        index: curIdx >= 0 ? curIdx + 1 : 0,
-        total: playlistTracks.length
-      });
+      const title = track?.title || document.title.replace(/\s*-\s*YouTube(\s+Music)?$/i, "").trim() || "RawShuffle";
+      const artist = track?.artist || track?.channel || (isYouTubeMusic ? "YouTube Music" : "YouTube");
+      const playing = Boolean(video && !video.paused && !video.ended);
+      const duration = video && Number.isFinite(video.duration) ? video.duration : 0;
+      const currentTime = video && Number.isFinite(video.currentTime) ? video.currentTime : 0;
+      const index = curIdx >= 0 ? curIdx + 1 : 0;
+      const total = playlistTracks.length;
+      if (iosHandler) {
+        iosHandler.postMessage({ title, artist, playing, duration, currentTime, index, total });
+      }
+      if (androidBridge && typeof androidBridge.updateNowPlaying === "function") {
+        androidBridge.updateNowPlaying(title, artist, playing, duration, currentTime, index, total);
+      }
     } catch (_) {}
   }
 
@@ -1271,7 +1453,7 @@
 
     // Secondary fallback on YouTube Music: match currently playing title in ytmusic-player-bar
     if (isYouTubeMusic) {
-      const barTitle = document.querySelector("ytmusic-player-bar yt-formatted-string.title")?.textContent?.trim();
+      const barTitle = (document.querySelector("ytmusic-player-bar yt-formatted-string.title, ytmusic-player-bar .title, ytmusic-player-page .song-title"))?.textContent?.trim();
       if (barTitle) {
         const norm = barTitle.toLowerCase();
         const byTitle = playlistTracks.findIndex((t) => (t.title || "").trim().toLowerCase() === norm);
@@ -2351,31 +2533,47 @@
       sessionStorage.setItem(AUTOPLAY_FLAG_KEY, String(Date.now()));
     } catch (_) {}
 
-    // Unlock & unmute immediately inside the user gesture before switching tracks
+    // Unlock & unmute immediately inside the user gesture before switching tracks (preserves Safari autoplay!)
     window.__rsUserPaused = false;
     lastNavCompletedAt = Date.now();
     ensureUnmuted();
+    try {
+      const vidEl = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      if (vidEl && vidEl.paused) {
+        const pr = vidEl.play();
+        if (pr && typeof pr.catch === "function") pr.catch(() => {});
+      }
+    } catch (_) {}
 
     // Optimistically reflect target track so YT Music counter updates smoothly without waiting for URL change
     livePlayerVideoId = track.videoId;
     renderUI();
 
-    injectPageBridge();
-    window.postMessage(
-      {
-        type: "RAWSHUFFLE_SPA_NAVIGATE",
-        videoId: track.videoId,
-        playlistId: currentPlaylistId,
-        index: track.index
-      },
-      window.location.origin
-    );
+    const navPayload = {
+      videoId: track.videoId,
+      playlistId: currentPlaylistId,
+      index: track.index,
+      title: track.title || ""
+    };
 
-    // page-bridge.js handles Tier 1 yt-navigate -> Tier 2 loadVideoById -> Tier 3 beforeunload-guarded navigation
+    injectPageBridge();
+    if (typeof window.__rawshuffleDirectNavigate === "function") {
+      // Same-world synchronous dispatch (Userscripts / iOS / Android) preserves Safari user activation!
+      window.__rawshuffleDirectNavigate(navPayload);
+    } else {
+      window.postMessage(
+        {
+          type: "RAWSHUFFLE_SPA_NAVIGATE",
+          ...navPayload
+        },
+        window.location.origin
+      );
+    }
+
     setTimeout(() => {
       isNavigating = false;
       window.postMessage({ type: "RAWSHUFFLE_GET_PLAYER_STATE" }, window.location.origin);
-    }, 1400);
+    }, isYouTubeMusic ? 2200 : 1400);
   }
 
   async function playNextRandomTrack() {
@@ -2753,35 +2951,61 @@
 
     let attempts = 0;
     let showedBlockedHint = false;
+    const findSafePlayOnlyButton = () => {
+      const candidates = document.querySelectorAll(
+        '.ytp-play-button, .ytp-large-play-button, ytmusic-player-bar #play-pause-button, button[aria-label="Play video"], .player-controls-middle button[aria-label*="Play" i]'
+      );
+      for (const btn of candidates) {
+        const rect = btn.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        const label = ((btn.getAttribute("aria-label") || btn.getAttribute("title") || "")).toLowerCase();
+        // NEVER click a toggle button if it currently says "Pause" (would pause a loading track!)
+        if (label.includes("pause")) continue;
+        if (label.includes("play") || btn.classList.contains("ytp-large-play-button")) {
+          return btn;
+        }
+      }
+      return null;
+    };
+
     const tryPlay = () => {
+      if (window.__rsUserPaused) return;
       attempts++;
       const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
       autoDismissBlockingPopups();
       ensureUnmuted();
       if (video) {
+        if (!video.paused && !video.ended) return;
         if (video.paused) {
           try {
             window.postMessage({ type: "RAWSHUFFLE_FORCE_PLAY" }, window.location.origin);
           } catch (_) {}
-          video.play().catch((err) => {
-            const playBtn = document.querySelector(
-              '.ytp-play-button, .ytp-large-play-button, ytmusic-player-bar #play-pause-button, button[aria-label="Play video"], .player-controls-middle button[aria-label*="Play" i]'
-            );
-            if (playBtn && video.paused) {
-              try { playBtn.click(); } catch (_) {}
-            } else if (err?.name === "NotAllowedError" && !showedBlockedHint) {
-              showedBlockedHint = true;
-              showToast("Browser paused autoplay — press Play once (future skips will autoplay automatically).");
-            }
-          });
+          const pr = video.play();
+          if (pr && typeof pr.catch === "function") {
+            pr.catch((err) => {
+              // AbortError happens normally while YouTube Music swaps MediaSource streams — do not click toggle buttons!
+              if (err?.name === "AbortError") return;
+              if (video.readyState >= 1 && video.paused && !window.__rsUserPaused) {
+                const playBtn = findSafePlayOnlyButton();
+                if (playBtn) {
+                  try { playBtn.click(); } catch (_) {}
+                  return;
+                }
+              }
+              if (err?.name === "NotAllowedError" && !showedBlockedHint && attempts >= 4) {
+                showedBlockedHint = true;
+                showToast("Safari paused autoplay — tap Play once to unlock playback.");
+              }
+            });
+          }
         }
         if (!video.paused) return;
       }
-      if (attempts < 16) {
-        setTimeout(tryPlay, 250);
+      if (attempts < 18) {
+        setTimeout(tryPlay, 280);
       }
     };
-    setTimeout(tryPlay, 200);
+    setTimeout(tryPlay, 220);
   }
 
   // -------------------------------------------------------------------------
@@ -3239,7 +3463,7 @@
 
 
   // -------------------------------------------------------------------------
-  // In-Page Settings Modal (for iOS Safari Userscripts & LiveContainer App)
+  // In-Page Settings Modal (for iOS Safari Userscripts, LiveContainer & Android App)
   // -------------------------------------------------------------------------
   function openStandaloneSettings() {
     const existing = document.getElementById("rawshuffle-settings-backdrop");
@@ -3375,7 +3599,7 @@
 
     const footer = document.createElement("div");
     footer.className = "rs-search-footer";
-    footer.textContent = `RawShuffle v1.2.7 · ${lastEntropySource} · ${formatNumber(playlistTracks.length)} tracks loaded`;
+    footer.textContent = `RawShuffle v1.3.1 · ${lastEntropySource} · ${formatNumber(playlistTracks.length)} tracks loaded`;
 
     modal.appendChild(body);
     modal.appendChild(footer);
@@ -3726,6 +3950,26 @@
 
     window.addEventListener("yt-navigate-finish", () => handlePageChange());
 
+    // Recover cleanly on Safari browser Back/Forward (popstate) and bfcache restore (pageshow)
+    window.addEventListener("popstate", () => {
+      isNavigating = false;
+      livePlayerVideoId = null;
+      setTimeout(() => {
+        window.postMessage({ type: "RAWSHUFFLE_GET_PLAYER_STATE" }, window.location.origin);
+        handlePageChange();
+      }, 420);
+    });
+
+    window.addEventListener("pageshow", (e) => {
+      if (e.persisted) {
+        isNavigating = false;
+        attachedVideo = null;
+        livePlayerVideoId = null;
+        window.postMessage({ type: "RAWSHUFFLE_GET_PLAYER_STATE" }, window.location.origin);
+        handlePageChange();
+      }
+    });
+
     window.postMessage({ type: "RAWSHUFFLE_GET_PLAYER_STATE" }, window.location.origin);
 
     let lastObservedUrl = window.location.href;
@@ -3797,7 +4041,6 @@
     enterPiPIfPlaying: () => {
       const v = findBestVideoForPiP();
       if (!v || v.paused || v.videoWidth <= 0) return;
-      // CRITICAL: Never toggle OFF an already-open Miniplayer when swiping to Home Screen!
       if (isVideoInPiP(v)) return;
       setPiPMode(v, "enter");
     },
@@ -3806,12 +4049,47 @@
       if (!v || isVideoInPiP(v)) return;
       if (v.paused && !v.ended && !window.__rsUserPaused) {
         ensureUnmuted();
+        try {
+          window.postMessage({ type: "RAWSHUFFLE_FORCE_PLAY" }, window.location.origin);
+        } catch (_) {}
         v.play().catch(() => {});
       }
     },
     isPlaying: () => {
       const v = findBestVideoForPiP();
       return Boolean(v && !v.paused && !v.ended);
+    },
+    hasActiveVideo: () => {
+      const v = findBestVideoForPiP();
+      return Boolean(v && !v.paused && v.videoWidth > 0 && v.videoHeight > 0);
+    },
+    setPiPChromeHidden: (hidden) => {
+      const bar = document.getElementById("rawshuffle-bar");
+      if (bar) bar.style.display = hidden ? "none" : "";
+    },
+    prepareVideoForAndroidPiP: () => {
+      window.__rsUserPaused = false;
+      ensureUnmuted();
+      if (isYouTubeMusic) {
+        const playerPage = document.querySelector("ytmusic-player-page");
+        const isPlayerOpen = Boolean(playerPage && playerPage.hasAttribute("player-page-open"));
+        if (!isPlayerOpen) {
+          const openBtn = document.querySelector(
+            'ytmusic-player-bar .toggle-player-page-button, ytmusic-player-bar button[aria-label*="player page" i], ytmusic-player-bar .middle-controls'
+          );
+          if (openBtn) { try { openBtn.click(); } catch (_) {} }
+        }
+        const v = findBestVideoForPiP();
+        if (v && v.videoWidth === 0) {
+          const videoBtn = document.querySelector(
+            'ytmusic-av-toggle .video-button:not([disabled]), ytmusic-player-page button[aria-label="Video"], ytmusic-av-toggle [aria-label="Video"]'
+          );
+          if (videoBtn) { try { videoBtn.click(); } catch (_) {} }
+        }
+      }
+      const v = findBestVideoForPiP();
+      if (v && v.paused) v.play().catch(() => {});
+      return Boolean(v && v.videoWidth > 0);
     },
     resetBarPosition: () => resetBarPosition(true)
   };

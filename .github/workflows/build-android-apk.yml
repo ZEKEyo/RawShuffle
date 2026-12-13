@@ -1,0 +1,58 @@
+name: Build Android Standalone APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    name: Build RawShuffle-Android.apk
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Set up Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Sync userscript into Android app assets
+        run: cp userscript/RawShuffle.user.js mobile/android-app/app/src/main/assets/RawShuffle.user.js
+
+      - name: Prepare Android release signing keystore
+        working-directory: mobile/android-app
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release.keystore
+            echo "RAWSHUFFLE_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "RAWSHUFFLE_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "RAWSHUFFLE_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v               -keystore release.keystore               -keyalg RSA -keysize 2048 -validity 10000               -alias rawshuffle               -storepass rawshuffle123               -keypass rawshuffle123               -dname "CN=RawShuffle,O=RawShuffle,C=US"
+          fi
+
+      - name: Build signed RawShuffle-Android.apk
+        working-directory: mobile/android-app
+        run: |
+          gradle assembleRelease --no-daemon --stacktrace
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK_PATH" || { echo "ERROR: app-release.apk not found!"; exit 1; }
+          mkdir -p ../../out-android
+          cp "$APK_PATH" ../../out-android/RawShuffle-Android.apk
+          ls -lh ../../out-android/RawShuffle-Android.apk
+
+      - name: Upload RawShuffle-Android.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rawshuffle-android-apk
+          path: out-android/RawShuffle-Android.apk

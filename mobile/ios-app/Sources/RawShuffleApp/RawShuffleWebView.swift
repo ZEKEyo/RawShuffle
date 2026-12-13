@@ -26,6 +26,7 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
 
     let webView: WKWebView
     private var bgObservers: [NSObjectProtocol] = []
+    private var bgTaskId: UIBackgroundTaskIdentifier = .invalid
 
     // WebKit's _WKNavigationActionPolicyAllowWithoutTryingAppLink (allow + 2)
     // Prevents iOS Universal Links from escaping WKWebView into the official YouTube app or Safari.
@@ -96,21 +97,48 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
         }
     }
 
+    private func endBackgroundTaskIfNeeded() {
+        if bgTaskId != .invalid {
+            UIApplication.shared.endBackgroundTask(bgTaskId)
+            bgTaskId = .invalid
+        }
+    }
+
     private func wireLifecycle() {
-        // Never run JS in willResignActiveNotification — iOS WebKit requires a direct user tap
-        // to enter PiP, and running JS on resign interferes with the 1-swipe Home gesture when PiP is active.
+        // Never run JS in willResignActiveNotification — running JS on resign interferes
+        // with iOS's 1-swipe Home gesture when Picture-in-Picture is active.
         let didBg = NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            // Gentle resume check ONLY for audio-only backgrounding (skips if already running in PiP)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-                self?.evalJS("window.__rawshuffleMobileControl?.resumeIfSystemPaused();")
+            guard let self = self else { return }
+            self.endBackgroundTaskIfNeeded()
+            // Hold a brief background assertion (~2.2s) so WebKit does not freeze JS before
+            // we can resume inline video tracks that iOS auto-paused on Home Screen exit.
+            self.bgTaskId = UIApplication.shared.beginBackgroundTask(withName: "RawShuffleBgResume") { [weak self] in
+                self?.endBackgroundTaskIfNeeded()
+            }
+            let delays: [Double] = [0.25, 0.75, 1.4]
+            for d in delays {
+                DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
+                    self?.evalJS("window.__rawshuffleMobileControl?.resumeIfSystemPaused();")
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
+                self?.endBackgroundTaskIfNeeded()
             }
         }
 
-        bgObservers = [didBg]
+        let willFg = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.endBackgroundTaskIfNeeded()
+        }
+
+        bgObservers = [didBg, willFg]
     }
 
     private func evalJS(_ code: String) {
