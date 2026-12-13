@@ -135,17 +135,25 @@
     try {
       if (window.location.hostname === "music.youtube.com") {
         const selectors = [
+          "ytmusic-player-page .song-title",
+          "ytmusic-player-page .title.ytmusic-player-page",
+          "ytmusic-player-page #song-title",
+          "ytmusic-player-page yt-formatted-string.title",
           "ytmusic-player-bar yt-formatted-string.title",
           "ytmusic-player-bar .content-info-wrapper .title",
-          "ytmusic-player-bar .title",
-          "ytmusic-player-page .song-title",
-          "ytmusic-player-page .title.ytmusic-player-page"
+          "ytmusic-player-bar .title"
         ];
+        // Prefer a currently visible title element first (mobile YTM renders player-page while hiding desktop player-bar)
+        let firstNonEmpty = "";
         for (const sel of selectors) {
-          const t = document.querySelector(sel)?.textContent?.trim();
-          if (t) return t;
+          const el = document.querySelector(sel);
+          const t = el?.textContent?.trim();
+          if (!t) continue;
+          if (!firstNonEmpty) firstNonEmpty = t;
+          const r = el.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) return t;
         }
-        return "";
+        return firstNonEmpty;
       }
       if (window.location.hostname === "m.youtube.com") {
         return (
@@ -157,6 +165,89 @@
       return document.querySelector("ytd-watch-metadata h1, #title h1")?.textContent?.trim() || document.title || "";
     } catch (_) {
       return "";
+    }
+  }
+
+
+  // Patches frozen YouTube Music mobile/desktop title & artist DOM elements in-place
+  // when #movie_player is already playing the new track — avoids a hard reload that
+  // would kill iOS Safari autoplay ("Start playback")!
+  function syncStuckYtmMetadataUi(targetTitle, targetArtist) {
+    try {
+      if (window.location.hostname !== "music.youtube.com") return false;
+      const vd = getLivePlayerData();
+      const realTitle = (targetTitle || vd?.title || "").trim();
+      const realArtist = (targetArtist || vd?.author || "").replace(/\s*-\s*Topic$/i, "").trim();
+      if (!realTitle) return false;
+
+      const applyText = (el, text) => {
+        if (!el || !text) return;
+        const cur = (el.textContent || "").trim();
+        if (titlesMatchLoose(cur, text)) return;
+        try {
+          if ("text" in el && el.tagName?.toLowerCase() === "yt-formatted-string") {
+            el.text = { runs: [{ text }] };
+          }
+        } catch (_) {}
+        if ((el.textContent || "").trim() !== text) {
+          el.textContent = text;
+        }
+      };
+
+      const titleSelectors = [
+        "ytmusic-player-page .song-title",
+        "ytmusic-player-page .title.ytmusic-player-page",
+        "ytmusic-player-page #song-title",
+        "ytmusic-player-page yt-formatted-string.title",
+        "ytmusic-player-bar yt-formatted-string.title",
+        "ytmusic-player-bar .content-info-wrapper .title"
+      ];
+      titleSelectors.forEach((sel) => {
+        document.querySelectorAll(sel).forEach((el) => {
+          // Never touch queue list row titles inside up-next renderer
+          if (el.closest("ytmusic-player-queue-item, ytmusic-responsive-list-item-renderer")) return;
+          applyText(el, realTitle);
+        });
+      });
+
+      if (realArtist) {
+        const artistSelectors = [
+          "ytmusic-player-page .byline.ytmusic-player-page",
+          "ytmusic-player-page .subtitle.ytmusic-player-page",
+          "ytmusic-player-page yt-formatted-string.byline",
+          "ytmusic-player-bar .byline.ytmusic-player-bar",
+          "ytmusic-player-bar yt-formatted-string.byline"
+        ];
+        artistSelectors.forEach((sel) => {
+          document.querySelectorAll(sel).forEach((el) => {
+            if (el.closest("ytmusic-player-queue-item, ytmusic-responsive-list-item-renderer")) return;
+            const cur = (el.textContent || "").trim();
+            // Patch only if blank (common mobile YTM Video-mode glitch) or still showing an old artist
+            if (!cur || !titlesMatchLoose(cur, realArtist)) {
+              applyText(el, realArtist);
+            }
+          });
+        });
+      }
+
+      try {
+        document.title = `${realTitle} - YouTube Music`;
+      } catch (_) {}
+
+      try {
+        if (navigator.mediaSession && typeof MediaMetadata !== "undefined") {
+          const prevMeta = navigator.mediaSession.metadata;
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: realTitle,
+            artist: realArtist || prevMeta?.artist || "YouTube Music",
+            album: prevMeta?.album || "",
+            artwork: prevMeta?.artwork || []
+          });
+        }
+      } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -626,7 +717,7 @@
     }
   }
 
-  function executeYtmNavigation(ytmApp, { videoId, playlistId, index, title: expectedTitle }, myToken) {
+  function executeYtmNavigation(ytmApp, { videoId, playlistId, index, title: expectedTitle, artist: expectedArtist }, myToken) {
     const { url, endpoint } = buildWatchEndpoint(videoId, playlistId, index);
     const fullUrl = `${window.location.origin}${url}`;
     const beforeVid = getLivePlayerVideoId();
@@ -644,6 +735,7 @@
       playlistId,
       index,
       title: expectedTitle || "",
+      artist: expectedArtist || "",
       dispatchedAt: navStartedAt
     };
 
@@ -686,8 +778,10 @@
         setTimeout(() => {
           if (myToken !== navAttemptToken || restoredVideoOnce) return;
           if (userTouchedAvToggleAt > navStartedAt) return;
+          const v = document.querySelector("video.html5-main-video") || document.querySelector("video");
           const av = getYtmAvToggleState();
-          if (av.mode === "video") {
+          // If already in Video mode OR a real video stream is already rendering frames, don't touch the toggle!
+          if (av.mode === "video" || (v && v.videoWidth > 0 && v.videoHeight > 0 && !av.canSwitchToVideo)) {
             restoredVideoOnce = true;
             return;
           }
@@ -763,20 +857,20 @@
           restoreLyricsTabIfAppropriate();
           return;
         }
-        // Player switched videoId, but vanilla UI title/artwork/lyrics is still stuck on an old song!
-        if (elapsedMs >= 1500 && !retriedSpaOnce) {
+        // Player ALREADY switched to the new track and is playing/loading, while mobile YTM froze
+        // the title text (e.g. after switching out of Video mode). Try one gentle SPA re-emit at 1.2s,
+        // then patch the frozen title/artist DOM in-place at 2.1s — NEVER hard-reload on Safari,
+        // because window.location.assign() kills active playback and forces "Start playback"!
+        if (elapsedMs >= 1200 && !retriedSpaOnce) {
           retriedSpaOnce = true;
           selectYtmPlayerPageTab(0);
           dispatchPolymerNavigate(ytmApp, endpoint, true);
           setTimeout(pollYtm, 450);
           return;
         }
-        if (elapsedMs >= 3300) {
+        if (elapsedMs >= 2100) {
           ytmNavInFlight = false;
-          if (isStuckOnOldTitle || (expectedNorm && curNorm && !domMatchesExpected && !domMatchesPlayer)) {
-            safeLocationNavigate(fullUrl);
-            return;
-          }
+          syncStuckYtmMetadataUi(expectedTitle || vdTitle, expectedArtist || getLivePlayerData()?.author || "");
           notifyNavDone(curVid || videoId, videoId);
           restoreVideoModeIfNeeded();
           restoreLyricsTabIfAppropriate();
@@ -797,7 +891,11 @@
 
       if (elapsedMs >= 3900) {
         ytmNavInFlight = false;
-        if (curVid && beforeVid && curVid !== beforeVid && domTitleSynced && !isStuckOnOldTitle) {
+        // Never hard-reload if #movie_player already moved to a new track — patch frozen title in-place instead!
+        if (curVid && beforeVid && curVid !== beforeVid) {
+          if (!domTitleSynced || isStuckOnOldTitle) {
+            syncStuckYtmMetadataUi(expectedTitle || vdTitle, expectedArtist || getLivePlayerData()?.author || "");
+          }
           notifyNavDone(curVid, videoId);
           restoreVideoModeIfNeeded();
           restoreLyricsTabIfAppropriate();
@@ -909,6 +1007,7 @@
         const inAvToggle = path.some((n) => (n?.tagName?.toLowerCase?.() || "") === "ytmusic-av-toggle");
         if (inAvToggle) {
           userTouchedAvToggleAt = Date.now();
+          return;
         }
         const inPlayerPage = path.some((n) => {
           const tag = n?.tagName?.toLowerCase?.() || "";
@@ -1007,8 +1106,15 @@
         const { endpoint } = buildWatchEndpoint(curVid, list, idx);
         dispatchPolymerNavigate(ytmApp, endpoint, false);
         setTimeout(() => {
+          const checkTitle = getDisplayedTrackTitle();
+          if (!titlesMatchLoose(checkTitle, vdTitle)) {
+            syncStuckYtmMetadataUi(
+              recentTarget?.title || vdTitle,
+              recentTarget?.artist || vd?.author || ""
+            );
+          }
           if (!window.__rsUserPaused) forcePlayUnmuted();
-        }, 450);
+        }, 650);
       } catch (_) {}
     }, 900);
   }

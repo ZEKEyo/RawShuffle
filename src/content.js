@@ -1277,7 +1277,8 @@
       videoId: track.videoId,
       playlistId: currentPlaylistId,
       index: track.index,
-      title: track.title || ""
+      title: track.title || "",
+      artist: track.artist || track.channel || ""
     };
 
     injectPageBridge();
