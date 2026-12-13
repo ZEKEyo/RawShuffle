@@ -37,8 +37,10 @@
   let lastPopupDismissAt = 0;
   let lastNavStartedAt = 0;
   let lastUserPauseAt = 0;
-  let pendingAutoplay = null; // { videoId, startedAt, expiresAt }
+  let pendingAutoplay = null; // { videoId, beforeVid, startedAt, expiresAt, navConfirmed }
   let autoplayWatchdogTimer = null;
+  let navFallbackTimer = null;
+  const pairedVideoIdMap = new Map(); // resolved OMV videoId -> playlist ATV videoId
 
   try {
     isBarCollapsed = localStorage.getItem(BAR_COLLAPSED_KEY) === "1";
@@ -157,6 +159,11 @@
       }
       const byVid = playlistTracks.findIndex((t) => t.videoId === vid);
       if (byVid >= 0) return byVid;
+      const mappedVid = pairedVideoIdMap.get(vid);
+      if (mappedVid) {
+        const byMapped = playlistTracks.findIndex((t) => t.videoId === mappedVid);
+        if (byMapped >= 0) return byMapped;
+      }
     }
 
     // Secondary fallback on YouTube Music: match currently playing title in ytmusic-player-bar
@@ -1241,10 +1248,13 @@
       sessionStorage.setItem(AUTOPLAY_FLAG_KEY, JSON.stringify({ ts: Date.now(), videoId: track.videoId }));
     } catch (_) {}
 
+    const prevActiveVid = getActiveVideoId();
     pendingAutoplay = {
       videoId: track.videoId,
+      beforeVid: prevActiveVid,
       startedAt: Date.now(),
-      expiresAt: Date.now() + 9500
+      expiresAt: Date.now() + 10000,
+      navConfirmed: false
     };
 
     // Unlock & unmute immediately inside the user gesture before switching tracks (preserves Safari autoplay!)
@@ -1284,10 +1294,12 @@
       );
     }
 
-    setTimeout(() => {
+    if (navFallbackTimer) clearTimeout(navFallbackTimer);
+    navFallbackTimer = setTimeout(() => {
+      navFallbackTimer = null;
       isNavigating = false;
       window.postMessage({ type: "RAWSHUFFLE_GET_PLAYER_STATE" }, window.location.origin);
-    }, isYouTubeMusic ? 2200 : 1400);
+    }, isYouTubeMusic ? 2800 : 1500);
   }
 
   async function playNextRandomTrack() {
@@ -1700,8 +1712,10 @@
       if (!saved) return;
       pendingAutoplay = {
         videoId: saved.videoId,
+        beforeVid: null,
         startedAt: saved.ts,
-        expiresAt: Math.max(Date.now() + 6000, saved.ts + 9500)
+        expiresAt: Math.max(Date.now() + 6000, saved.ts + 9500),
+        navConfirmed: true
       };
     }
 
@@ -1750,19 +1764,20 @@
       autoDismissBlockingPopups();
       ensureUnmuted();
 
-      // Confirm the active video has reached our target (or we're past the initial transition window)
-      const targetVid = pendingAutoplay.videoId;
+      // CRITICAL: Never count playing ticks on the OLD song! Wait until navigation is confirmed
+      // (RAWSHUFFLE_SPA_NAV_DONE, real player videoId change, or <video> loadstart/loadeddata),
+      // or past a 3.2s safety floor after a hard reload.
       const elapsed = Date.now() - pendingAutoplay.startedAt;
-      const onTargetTrack = !targetVid || getActiveVideoId() === targetVid || elapsed > 1800;
+      const onTargetTrack = Boolean(pendingAutoplay.navConfirmed) || elapsed > 3200;
 
       if (video) {
         if (!video.paused && !video.ended && video.readyState >= 2 && onTargetTrack) {
-          // Require 2 consecutive playing ticks (~600ms) or advancing currentTime so delayed pauses
-          // from Song<->Video toggles, Fullscreen, or Lyrics swaps cannot slip past us!
+          // Require steady advancing playback on the NEW track so delayed pauses from
+          // Song<->Video swaps, Fullscreen, or Lyrics cannot slip past the watchdog!
           const advancing = lastCheckedTime >= 0 && video.currentTime > lastCheckedTime + 0.08;
           lastCheckedTime = video.currentTime;
           steadyPlayingTicks++;
-          if (steadyPlayingTicks >= 3 || (steadyPlayingTicks >= 2 && advancing && elapsed >= 1400)) {
+          if (steadyPlayingTicks >= 3 && (advancing || elapsed >= 2200)) {
             clearPendingAutoplay();
             return;
           }
@@ -1894,7 +1909,16 @@
       syncNativeNowPlaying();
     });
 
+    video.addEventListener("loadstart", () => {
+      if (pendingAutoplay && Date.now() - pendingAutoplay.startedAt > 120) {
+        pendingAutoplay.navConfirmed = true;
+      }
+    });
+
     video.addEventListener("loadeddata", () => {
+      if (pendingAutoplay && Date.now() - pendingAutoplay.startedAt > 120) {
+        pendingAutoplay.navConfirmed = true;
+      }
       if (settings.enabled && Date.now() - lastNavCompletedAt < 8000) {
         ensureUnmuted();
         if (video.paused && !window.__rsUserPaused) {
@@ -2037,6 +2061,9 @@
 
       if (data.type === "RAWSHUFFLE_PLAYER_STATE") {
         const nextVid = data.videoId || null;
+        if (nextVid && pendingAutoplay && pendingAutoplay.beforeVid && nextVid !== pendingAutoplay.beforeVid) {
+          pendingAutoplay.navConfirmed = true;
+        }
         if (nextVid && nextVid !== livePlayerVideoId) {
           livePlayerVideoId = nextVid;
           if (!isNavigating) {
@@ -2048,9 +2075,31 @@
       }
 
       if (data.type === "RAWSHUFFLE_SPA_NAV_DONE") {
+        if (navFallbackTimer) {
+          clearTimeout(navFallbackTimer);
+          navFallbackTimer = null;
+        }
         isNavigating = false;
         lastNavCompletedAt = Date.now();
+        if (data.videoId && data.requestedVideoId && data.videoId !== data.requestedVideoId) {
+          pairedVideoIdMap.set(data.videoId, data.requestedVideoId);
+        }
         if (data.videoId) livePlayerVideoId = data.videoId;
+        if (!window.__rsUserPaused && Date.now() - lastUserPauseAt > 900) {
+          if (pendingAutoplay) {
+            pendingAutoplay.navConfirmed = true;
+            pendingAutoplay.videoId = data.videoId || pendingAutoplay.videoId;
+            pendingAutoplay.expiresAt = Math.max(pendingAutoplay.expiresAt, Date.now() + 6500);
+          } else if (Date.now() - lastNavStartedAt < 12000) {
+            pendingAutoplay = {
+              videoId: data.videoId || null,
+              beforeVid: null,
+              startedAt: Date.now(),
+              expiresAt: Date.now() + 6500,
+              navConfirmed: true
+            };
+          }
+        }
         attachVideoListeners();
         ensureUnmuted();
         autoDismissBlockingPopups();
@@ -2647,7 +2696,9 @@
         const pid = getPlaylistIdFromUrl(curUrl);
         lastObservedUrl = curUrl;
         lastObservedVid = curVid;
-        isNavigating = false;
+        if (Date.now() - lastNavStartedAt > 1800) {
+          isNavigating = false;
+        }
         if (pid && pid !== currentPlaylistId) {
           handlePageChange();
         } else {
