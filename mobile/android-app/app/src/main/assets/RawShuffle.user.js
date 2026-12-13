@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RawShuffle — True Random YouTube & YT Music Playlist Shuffle
 // @namespace    https://github.com/ZEKEyo/RawShuffle
-// @version      1.3.11
+// @version      1.3.12
 // @description  True unbiased CSPRNG random shuffle for YouTube & YouTube Music playlists of any size (Safari YT Music autoplay & SPA sync, Play/Pause bar, PiP).
 // @author       Ezekiel Motz (ZEKEyo)
 // @match        https://www.youtube.com/*
@@ -836,6 +836,39 @@
     } catch (_) {}
   }
 
+  let bridgeWatchedVideo = null;
+
+  function ensureBridgeVideoZeroListeners() {
+    try {
+      const v = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      if (!v) return;
+      if (v === bridgeWatchedVideo && document.contains(bridgeWatchedVideo)) return;
+      bridgeWatchedVideo = v;
+      const onMediaTick = () => {
+        if (startZeroGuard) {
+          enforceStartZeroIfNeeded();
+        }
+      };
+      ["loadedmetadata", "loadeddata", "canplay", "playing", "seeked", "timeupdate"].forEach((evt) => {
+        v.addEventListener(evt, onMediaTick, true);
+      });
+    } catch (_) {}
+  }
+
+  function getCurrentPlaybackSeconds() {
+    const v = document.querySelector("video.html5-main-video") || document.querySelector("video");
+    const p = getLivePlayer();
+    try {
+      if (v && Number.isFinite(v.currentTime) && v.readyState >= 1) return v.currentTime;
+      if (p && typeof p.getCurrentTime === "function") {
+        const t = Number(p.getCurrentTime());
+        if (Number.isFinite(t)) return t;
+      }
+      if (v && Number.isFinite(v.currentTime)) return v.currentTime;
+    } catch (_) {}
+    return 0;
+  }
+
   function armStartZeroGuard(token, targetVid, beforeVid) {
     const now = Date.now();
     startZeroGuard = {
@@ -843,18 +876,62 @@
       targetVid,
       beforeVid: beforeVid || null,
       startedAt: now,
-      expiresAt: now + 7500,
-      seeksDone: 0
+      swapStartedAt: 0,
+      timeBeforeSwap: 0,
+      expiresAt: now + 8500,
+      seeksDone: 0,
+      lastSeekAt: 0
     };
+    ensureBridgeVideoZeroListeners();
   }
 
-  // Snaps watch-history / resumed mid-song timestamps back to 0:00 after a RawShuffle skip,
-  // while staying completely hands-off if the user manually scrubbed or manually toggled Song/Video!
+  // Called whenever RawShuffle AUTOMATICALLY switches Song <-> Video on a freshly skipped track:
+  // refreshes the 0:00 guard window so if the OMV Video counterpart has a saved mid-song resume
+  // offset (e.g. 0:49 from earlier in the session), it snaps cleanly back to 0:00 when loaded!
+  function extendStartZeroGuardForAutoSwap(token, targetVid) {
+    const now = Date.now();
+    if (userManualSeekAt > lastYtmDispatchAt || userTouchedAvToggleAt > lastYtmDispatchAt) {
+      return;
+    }
+    const curSec = getCurrentPlaybackSeconds();
+    const safeBeforeSwap = curSec > 0 && curSec < 6 ? curSec : 0;
+    if (startZeroGuard && startZeroGuard.token === token) {
+      startZeroGuard.swapStartedAt = now;
+      startZeroGuard.timeBeforeSwap = safeBeforeSwap;
+      startZeroGuard.expiresAt = Math.max(startZeroGuard.expiresAt, now + 7500);
+      startZeroGuard.seeksDone = 0;
+    } else {
+      startZeroGuard = {
+        token,
+        targetVid: targetVid || getLivePlayerVideoId() || "",
+        beforeVid: null,
+        startedAt: lastYtmDispatchAt || now,
+        swapStartedAt: now,
+        timeBeforeSwap: safeBeforeSwap,
+        expiresAt: now + 7500,
+        seeksDone: 0,
+        lastSeekAt: 0
+      };
+    }
+    ensureBridgeVideoZeroListeners();
+
+    const checkDelays = [280, 750, 1350, 2100, 3000, 4200];
+    checkDelays.forEach((d) => {
+      setTimeout(() => {
+        if (token !== navAttemptToken) return;
+        enforceStartZeroIfNeeded();
+      }, d);
+    });
+  }
+
+  // Snaps watch-history / cached mid-song timestamps back to 0:00 after a RawShuffle skip
+  // (including after automatic Song -> Video counterpart swaps), while NEVER restarting a track
+  // that played legitimately from 0:00 and staying hands-off on manual scrubs or manual Song/Video taps!
   function enforceStartZeroIfNeeded() {
     if (!startZeroGuard) return false;
     const g = startZeroGuard;
     const now = Date.now();
-    if (g.token !== navAttemptToken || now > g.expiresAt || g.seeksDone >= 3) {
+    if (g.token !== navAttemptToken || now > g.expiresAt || g.seeksDone >= 6) {
       startZeroGuard = null;
       return false;
     }
@@ -862,26 +939,38 @@
       startZeroGuard = null;
       return false;
     }
+    if (now - g.lastSeekAt < 140) return false;
 
+    ensureBridgeVideoZeroListeners();
     const curVid = getLivePlayerVideoId();
     const onNewTrack =
+      Boolean(g.swapStartedAt) ||
       (curVid && curVid === g.targetVid) ||
       (curVid && g.beforeVid && curVid !== g.beforeVid) ||
-      window.location.href.includes(`v=${g.targetVid}`) ||
+      (g.targetVid && window.location.href.includes(`v=${g.targetVid}`)) ||
       now - g.startedAt >= 1200;
     if (!onNewTrack) return false;
 
     const v = document.querySelector("video.html5-main-video") || document.querySelector("video");
     const p = getLivePlayer();
-    let curTime = 0;
-    try {
-      if (v && Number.isFinite(v.currentTime)) curTime = v.currentTime;
-      else if (p && typeof p.getCurrentTime === "function") curTime = Number(p.getCurrentTime()) || 0;
-    } catch (_) {}
-
+    const curTime = getCurrentPlaybackSeconds();
     const hasMetadata = Boolean((v && v.readyState >= 1) || (p && typeof p.getDuration === "function" && (p.getDuration() || 0) > 0));
-    if (hasMetadata && curTime > 2.2) {
+    if (!hasMetadata) return false;
+
+    // Compute maximum legitimate timestamp achievable by normal playback from 0:00 since skip/swap:
+    // - Legit playback from 0:00 stays well below maxLegitTime (zero false restarts!)
+    // - Any resumed watch-history / cached OMV offset (e.g. 0:49, 0:15, 0:06) exceeds it and snaps to 0:00!
+    const elapsedSinceNav = Math.max(0, (now - g.startedAt) / 1000);
+    let maxLegitTime = Math.max(2.2, elapsedSinceNav + 1.8);
+    if (g.swapStartedAt > 0) {
+      const elapsedSinceSwap = Math.max(0, (now - g.swapStartedAt) / 1000);
+      const swapCeiling = Math.max(2.2, g.timeBeforeSwap + elapsedSinceSwap + 1.8);
+      maxLegitTime = Math.min(maxLegitTime, swapCeiling);
+    }
+
+    if (curTime > maxLegitTime) {
       g.seeksDone++;
+      g.lastSeekAt = now;
       forceSeekToZero();
       return true;
     }
@@ -1368,6 +1457,7 @@
         avLastSwitchAttemptAt = now;
         avCounterpartSourceVid = videoId;
         avCounterpartSwapWindowUntil = now + 6000;
+        extendStartZeroGuardForAutoSwap(myToken, videoId);
         clickAvToggleButtonRobust(btn, avSwitchAttemptsForToken);
 
         // Wake autoplay & verify the toggle ACTUALLY transitioned (NEVER mark verified until mode matches!)
@@ -1690,6 +1780,7 @@
         const toggleKind = detectAvToggleButtonKind(path);
         if (toggleKind) {
           userTouchedAvToggleAt = Date.now();
+          startZeroGuard = null;
           driftMismatchStreak = 0;
           avVerifiedForToken = navAttemptToken;
           if (activeAvObserver) {
@@ -1731,6 +1822,9 @@
   // - Patches frozen text in-place ONLY if stuck on a recently skipped track (never navigates/reloads!)
   if (window.location.hostname === "music.youtube.com") {
     setInterval(() => {
+      if (startZeroGuard) {
+        enforceStartZeroIfNeeded();
+      }
       if (hasVisibleNativeArtworkOrVideo()) {
         clearFallbackArtwork();
       }
@@ -1770,6 +1864,7 @@
               avLastSwitchAttemptAt = Date.now();
               avCounterpartSourceVid = lastYtmTarget?.videoId || getLivePlayerVideoId();
               avCounterpartSwapWindowUntil = Date.now() + 6000;
+              extendStartZeroGuardForAutoSwap(navAttemptToken, avCounterpartSourceVid);
               clickAvToggleButtonRobust(avLate.videoBtn, avSwitchAttemptsForToken);
               setTimeout(() => {
                 ensureAvToggleHighlight();
@@ -1791,6 +1886,7 @@
               avLastSwitchAttemptAt = Date.now();
               avCounterpartSourceVid = lastYtmTarget?.videoId || getLivePlayerVideoId();
               avCounterpartSwapWindowUntil = Date.now() + 6000;
+              extendStartZeroGuardForAutoSwap(navAttemptToken, avCounterpartSourceVid);
               clickAvToggleButtonRobust(avLate.songBtn, avSwitchAttemptsForToken);
               setTimeout(() => {
                 ensureAvToggleHighlight();
@@ -4397,11 +4493,14 @@
     if (!settings.enabled || !video || !pendingAutoplay) return;
     if (pendingAutoplay.fromReload) return;
     if (!pendingAutoplay.navConfirmed) return;
-    if (Date.now() > pendingAutoplay.expiresAt) return;
-    if (Date.now() - lastManualSeekAt < 2500) return;
-    if ((pendingAutoplay.seeksDone || 0) >= 3) return;
+    const now = Date.now();
+    if (now > pendingAutoplay.expiresAt) return;
+    if (now - lastManualSeekAt < 2500) return;
+    if ((pendingAutoplay.seeksDone || 0) >= 5) return;
     if (video.readyState < 1 || !Number.isFinite(video.currentTime)) return;
-    if (video.currentTime > 2.2) {
+    const elapsedSec = Math.max(0, (now - pendingAutoplay.startedAt) / 1000);
+    const maxLegitTime = Math.max(2.2, elapsedSec + 1.8);
+    if (video.currentTime > maxLegitTime) {
       pendingAutoplay.seeksDone = (pendingAutoplay.seeksDone || 0) + 1;
       try {
         video.currentTime = 0;
@@ -5072,7 +5171,7 @@
 
     const footer = document.createElement("div");
     footer.className = "rs-search-footer";
-    footer.textContent = `RawShuffle v1.3.11 · ${lastEntropySource} · ${formatNumber(playlistTracks.length)} tracks loaded`;
+    footer.textContent = `RawShuffle v1.3.12 · ${lastEntropySource} · ${formatNumber(playlistTracks.length)} tracks loaded`;
 
     modal.appendChild(body);
     modal.appendChild(footer);

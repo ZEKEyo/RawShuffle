@@ -1988,11 +1988,14 @@
     if (!settings.enabled || !video || !pendingAutoplay) return;
     if (pendingAutoplay.fromReload) return;
     if (!pendingAutoplay.navConfirmed) return;
-    if (Date.now() > pendingAutoplay.expiresAt) return;
-    if (Date.now() - lastManualSeekAt < 2500) return;
-    if ((pendingAutoplay.seeksDone || 0) >= 3) return;
+    const now = Date.now();
+    if (now > pendingAutoplay.expiresAt) return;
+    if (now - lastManualSeekAt < 2500) return;
+    if ((pendingAutoplay.seeksDone || 0) >= 5) return;
     if (video.readyState < 1 || !Number.isFinite(video.currentTime)) return;
-    if (video.currentTime > 2.2) {
+    const elapsedSec = Math.max(0, (now - pendingAutoplay.startedAt) / 1000);
+    const maxLegitTime = Math.max(2.2, elapsedSec + 1.8);
+    if (video.currentTime > maxLegitTime) {
       pendingAutoplay.seeksDone = (pendingAutoplay.seeksDone || 0) + 1;
       try {
         video.currentTime = 0;
