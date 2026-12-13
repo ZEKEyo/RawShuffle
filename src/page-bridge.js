@@ -1,17 +1,15 @@
 /**
  * RawShuffle Page Bridge (runs in YouTube / YT Music MAIN world at document_start)
- * 1. Triggers clean native SPA navigation (ytd-app, ytm-app, ytmusic-app) so video, audio,
- *    title, thumbnail, comments, lyrics, and playlist state stay in sync.
- * 2. Fixes YouTube Music Lyrics-tab & vanilla-player desync by removing hasPersistentPlaylistPanel,
- *    cycling away from stale Lyrics/Related tabs during yt-navigate, and recovering cleanly if
- *    ytmusic-player-bar stays stuck on an old song title.
- * 3. Exposes synchronous window.__rawshuffleDirectNavigate for Userscript / iOS / Android builds so
+ * 1. Triggers single clean native SPA navigation (ytd-app, ytm-app, ytmusic-app) with
+ *    zero duplicate mid-load re-dispatches so video frames, album art thumbnails, titles,
+ *    lyrics, and Song/Video toggles render natively without black screens or page reloads.
+ * 2. Exposes synchronous window.__rawshuffleDirectNavigate for Userscript / iOS / Android builds so
  *    Safari keeps user-gesture autoplay unlocked.
- * 4. Hooks MediaSession.prototype.setActionHandler AND player.nextVideo/previousVideo so
+ * 3. Hooks MediaSession.prototype.setActionHandler AND player.nextVideo/previousVideo so
  *    native YT Music controls, PiP, CarPlay/Bluetooth steering-wheel buttons, and media keys
  *    always route through RawShuffle.
- * 5. Recovers cleanly from Safari Back/Forward (popstate) & bfcache (pageshow) on YouTube Music.
- * 6. Suppresses YouTube Music's "Leave site?" beforeunload prompt during intentional skips.
+ * 4. Heals genuinely stuck titles in-place without dispatching extra navigations or reloading.
+ * 5. Suppresses YouTube Music's "Leave site?" beforeunload prompt during intentional skips.
  */
 (() => {
   if (window.__rawshuffleBridgeReady) return;
@@ -25,8 +23,8 @@
   let ytmCoalesceTimer = null;
   let lastYtmDispatchAt = 0;
   let ytmNavInFlight = false;
-  let lastYtmTarget = null; // { videoId, playlistId, index, title, dispatchedAt }
-  const recentSkippedTitles = []; // Normalized titles of recently skipped tracks (catches out-of-order late /next responses)
+  let lastYtmTarget = null; // { videoId, playlistId, index, title, artist, dispatchedAt }
+  const recentSkippedTitles = []; // Normalized titles of recently skipped tracks
   let driftMismatchStreak = 0;
   let lastAutoHealedKey = "";
   let popstateRecoveryTimer = null;
@@ -70,6 +68,15 @@
       const p = getLivePlayer();
       const vd = p && typeof p.getVideoData === "function" ? p.getVideoData() : null;
       if (vd && typeof vd === "object") return vd;
+      const ytmPlayer = document.querySelector("ytmusic-player");
+      const respDetails = ytmPlayer?.getPlayerResponse?.()?.videoDetails;
+      if (respDetails && typeof respDetails === "object") {
+        return {
+          video_id: respDetails.videoId,
+          title: respDetails.title,
+          author: respDetails.author
+        };
+      }
     } catch (_) {}
     return null;
   }
@@ -143,7 +150,7 @@
           "ytmusic-player-bar .content-info-wrapper .title",
           "ytmusic-player-bar .title"
         ];
-        // Prefer a currently visible title element first (mobile YTM renders player-page while hiding desktop player-bar)
+        // Prefer a currently visible title element first (works both expanded and minimized in mini-bar)
         let firstNonEmpty = "";
         for (const sel of selectors) {
           const el = document.querySelector(sel);
@@ -168,10 +175,8 @@
     }
   }
 
-
-  // Patches frozen YouTube Music mobile/desktop title & artist DOM elements in-place
-  // when #movie_player is already playing the new track — avoids a hard reload that
-  // would kill iOS Safari autoplay ("Start playback")!
+  // Non-destructive in-place metadata patcher: updates frozen title & artist text without
+  // dispatching extra yt-navigate events or reloading the page (preserves video, thumbnail & autoplay).
   function syncStuckYtmMetadataUi(targetTitle, targetArtist) {
     try {
       if (window.location.hostname !== "music.youtube.com") return false;
@@ -204,7 +209,6 @@
       ];
       titleSelectors.forEach((sel) => {
         document.querySelectorAll(sel).forEach((el) => {
-          // Never touch queue list row titles inside up-next renderer
           if (el.closest("ytmusic-player-queue-item, ytmusic-responsive-list-item-renderer")) return;
           applyText(el, realTitle);
         });
@@ -222,7 +226,6 @@
           document.querySelectorAll(sel).forEach((el) => {
             if (el.closest("ytmusic-player-queue-item, ytmusic-responsive-list-item-renderer")) return;
             const cur = (el.textContent || "").trim();
-            // Patch only if blank (common mobile YTM Video-mode glitch) or still showing an old artist
             if (!cur || !titlesMatchLoose(cur, realArtist)) {
               applyText(el, realArtist);
             }
@@ -297,72 +300,23 @@
     }
   }
 
-
-  function getYtmAvToggleState() {
-    try {
-      const toggle = document.querySelector("ytmusic-av-toggle");
-      if (!toggle) return { exists: false, mode: null, canSwitchToVideo: false, videoBtn: null };
-
-      const modeAttr = String(toggle.getAttribute("playback-mode") || toggle.playbackMode || "").toUpperCase();
-      const toggleDisabled =
-        toggle.hasAttribute("toggle-disabled") ||
-        toggle.getAttribute("aria-disabled") === "true" ||
-        Boolean(toggle.toggleDisabled);
-
-      const videoBtn =
-        toggle.querySelector(".video-button") ||
-        toggle.querySelector('button[aria-label="Video" i], [role="button"][aria-label="Video" i]');
-      const songBtn =
-        toggle.querySelector(".song-button") ||
-        toggle.querySelector('button[aria-label="Song" i], [role="button"][aria-label="Song" i]');
-
-      const isBtnDisabled = (btn) => {
-        if (!btn) return true;
-        return (
-          btn.disabled === true ||
-          btn.hasAttribute("disabled") ||
-          btn.getAttribute("aria-disabled") === "true" ||
-          btn.classList.contains("disabled")
-        );
-      };
-
-      const isBtnActive = (btn) => {
-        if (!btn) return false;
-        return (
-          btn.getAttribute("aria-pressed") === "true" ||
-          btn.getAttribute("aria-selected") === "true" ||
-          btn.hasAttribute("checked") ||
-          btn.hasAttribute("selected") ||
-          btn.classList.contains("selected") ||
-          btn.classList.contains("iron-selected")
-        );
-      };
-
-      let mode = null;
-      if (modeAttr.includes("OMV") || modeAttr.includes("VIDEO")) {
-        mode = "video";
-      } else if (modeAttr.includes("ATV") || modeAttr.includes("SONG")) {
-        mode = "song";
-      } else if (isBtnActive(videoBtn)) {
-        mode = "video";
-      } else if (isBtnActive(songBtn)) {
-        mode = "song";
-      } else {
-        const v = document.querySelector("video.html5-main-video") || document.querySelector("video");
-        if (v && v.videoWidth > 0 && v.videoHeight > 0) mode = "video";
+  function isSongVideoTogglePath(path) {
+    return path.some((n) => {
+      if (!n || n.nodeType !== 1) return false;
+      const tag = (n.tagName || "").toLowerCase();
+      if (tag === "ytmusic-av-toggle") return true;
+      const cls = n.classList;
+      if (cls?.contains("song-button") || cls?.contains("video-button") || cls?.contains("av-toggle")) {
+        return true;
       }
-
-      const canSwitchToVideo = Boolean(
-        !toggleDisabled &&
-        videoBtn &&
-        !isBtnDisabled(videoBtn) &&
-        videoBtn.getBoundingClientRect().width > 0
-      );
-
-      return { exists: true, mode, canSwitchToVideo, videoBtn };
-    } catch (_) {
-      return { exists: false, mode: null, canSwitchToVideo: false, videoBtn: null };
-    }
+      const aria = (n.getAttribute?.("aria-label") || "").trim().toLowerCase();
+      if (aria === "song" || aria === "video") return true;
+      if ((tag === "button" || tag === "tp-yt-paper-button" || n.getAttribute?.("role") === "button") && n.closest?.("ytmusic-player-page")) {
+        const txt = (n.textContent || "").trim().toLowerCase();
+        if (txt === "song" || txt === "video") return true;
+      }
+      return false;
+    });
   }
 
   // Wrap player.nextVideo / player.previousVideo so YT Music's internal player bar & Polymer tap handlers
@@ -634,8 +588,6 @@
     } catch (_) {}
   }
 
-  // Clean watchEndpoint WITHOUT hasPersistentPlaylistPanel: true so YouTube Music
-  // always rebuilds player-bar title, artwork/video surface, and Lyrics tab fresh!
   function buildWatchEndpoint(videoId, playlistId, index) {
     const url = `/watch?v=${encodeURIComponent(videoId)}&list=${encodeURIComponent(playlistId)}&index=${index}`;
     const watchEndpoint = {
@@ -720,11 +672,11 @@
   function executeYtmNavigation(ytmApp, { videoId, playlistId, index, title: expectedTitle, artist: expectedArtist }, myToken) {
     const { url, endpoint } = buildWatchEndpoint(videoId, playlistId, index);
     const fullUrl = `${window.location.origin}${url}`;
+    const beforeHref = window.location.href;
     const beforeVid = getLivePlayerVideoId();
     const beforeTitle = getDisplayedTrackTitle();
     const beforeNorm = normalizeTitle(beforeTitle);
     const expectedNorm = normalizeTitle(expectedTitle);
-    const wasInVideoMode = getYtmAvToggleState().mode === "video";
     const navStartedAt = Date.now();
     lastYtmDispatchAt = navStartedAt;
     ytmNavInFlight = true;
@@ -739,9 +691,8 @@
       dispatchedAt: navStartedAt
     };
 
-    // 1. If the user is currently on the Lyrics (1) or Related (2) tab inside ytmusic-player-page,
-    //    exit to UP NEXT (0) synchronously BEFORE yt-navigate so Polymer tears down stale Lyrics
-    //    and cleanly binds the new track's title, artwork/video, and fresh Lyrics browseEndpoint!
+    // 1. If the user is on the Lyrics (1) or Related (2/3) tab inside ytmusic-player-page,
+    //    exit to UP NEXT (0) synchronously BEFORE yt-navigate so Polymer binds fresh Lyrics cleanly.
     const savedTabIdx = getYtmSelectedTabIndex();
     if (savedTabIdx > 0) {
       selectYtmPlayerPageTab(0);
@@ -757,7 +708,8 @@
       }
     } catch (_) {}
 
-    // 3. Dispatch clean yt-navigate (NO hasPersistentPlaylistPanel: true)
+    // 3. Dispatch ONE clean yt-navigate — NEVER double-dispatch while the track is loading,
+    //    and NEVER programmatically click Song/Video toggles!
     dispatchPolymerNavigate(ytmApp, endpoint, false);
 
     const restoreLyricsTabIfAppropriate = () => {
@@ -767,43 +719,10 @@
         if (myToken !== navAttemptToken) return;
         if (userTouchedYtmTabAt > navStartedAt) return;
         selectYtmPlayerPageTab(savedTabIdx);
-      }, 360);
+      }, 420);
     };
 
-    // Preserve Video mode when skipping to an ATV song that also has a paired Music Video available
-    let restoredVideoOnce = false;
-    const restoreVideoModeIfNeeded = () => {
-      if (!wasInVideoMode || restoredVideoOnce) return;
-      const attemptRestore = (delayMs) => {
-        setTimeout(() => {
-          if (myToken !== navAttemptToken || restoredVideoOnce) return;
-          if (userTouchedAvToggleAt > navStartedAt) return;
-          const v = document.querySelector("video.html5-main-video") || document.querySelector("video");
-          const av = getYtmAvToggleState();
-          // If already in Video mode OR a real video stream is already rendering frames, don't touch the toggle!
-          if (av.mode === "video" || (v && v.videoWidth > 0 && v.videoHeight > 0 && !av.canSwitchToVideo)) {
-            restoredVideoOnce = true;
-            return;
-          }
-          if (av.mode === "song" && av.canSwitchToVideo && av.videoBtn) {
-            restoredVideoOnce = true;
-            try {
-              av.videoBtn.click();
-            } catch (_) {}
-            // Re-arm autoplay wake-ups across the Song -> Video stream swap
-            setTimeout(() => {
-              if (myToken !== navAttemptToken || window.__rsUserPaused) return;
-              const resolvedVid = getLivePlayerVideoId() || videoId;
-              notifyNavDone(resolvedVid, videoId);
-            }, 350);
-          }
-        }, delayMs);
-      };
-      attemptRestore(380);
-      attemptRestore(1050);
-    };
-
-    // 4. Poll until BOTH player videoId (exact OR paired OMV music video ID!) AND displayed title sync
+    // 4. Poll cleanly until arrival & UI render settle — zero mid-load re-navigates, zero surprise reloads!
     let elapsedMs = 0;
     let retriedSpaOnce = false;
 
@@ -811,14 +730,18 @@
       if (myToken !== navAttemptToken) return;
       elapsedMs += 300;
 
+      const curHref = window.location.href;
       const curVid = getLivePlayerVideoId();
       const state = getLivePlayerState();
       const curTitle = getDisplayedTrackTitle();
       const curNorm = normalizeTitle(curTitle);
       const vdTitle = getLivePlayerData()?.title || "";
+      const videoEl = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      const isActivelyPlaying = Boolean(videoEl && !videoEl.paused && !videoEl.ended && videoEl.readyState >= 2);
 
-      // Separate DOM UI title verification from #movie_player internal title!
-      // Checking vdTitle === expectedTitle here previously masked a stale DOM player-bar title during rapid skips.
+      const urlMatchesTarget = curHref.includes(`v=${videoId}`);
+      const urlChanged = curHref !== beforeHref;
+
       const domMatchesExpected = Boolean(expectedNorm && curNorm && titlesMatchLoose(curTitle, expectedTitle));
       const domMatchesPlayer = Boolean(vdTitle && curNorm && titlesMatchLoose(curTitle, vdTitle));
       const playerVdMatchesExpected = Boolean(expectedNorm && vdTitle && titlesMatchLoose(vdTitle, expectedTitle));
@@ -830,21 +753,17 @@
       const isStuckOnOldTitle = isStuckOnBeforeTitle || isStuckOnRecentOldTitle;
       const titleChangedFromBefore = Boolean(beforeNorm && curNorm && curNorm !== beforeNorm && !isStuckOnRecentOldTitle);
 
-      // DOM UI is genuinely synced ONLY when the visible player-bar title itself matches the new track
       const domTitleSynced = expectedNorm
         ? (domMatchesExpected || (domMatchesPlayer && !isStuckOnOldTitle))
         : (domMatchesPlayer || titleChangedFromBefore || (!beforeNorm && Boolean(curNorm)));
 
-      // On YouTube Music in Video mode, navigating to a playlist's ATV (Song) videoId
-      // frequently resolves automatically to its paired OMV (Official Music Video) videoId.
       const playerMatchesExactId = Boolean(curVid && curVid === videoId);
-      const playerSwitchedToPairedVideo = Boolean(
-        curVid &&
-        beforeVid &&
-        curVid !== beforeVid &&
-        (playerVdMatchesExpected || domMatchesExpected || (titleChangedFromBefore && !isStuckOnOldTitle))
-      );
-      const arrivedAtTarget = playerMatchesExactId || playerSwitchedToPairedVideo;
+      const playerSwitchedToNewId = Boolean(curVid && beforeVid && curVid !== beforeVid);
+      const arrivedAtTarget =
+        playerMatchesExactId ||
+        urlMatchesTarget ||
+        domMatchesExpected ||
+        (playerSwitchedToNewId && (playerVdMatchesExpected || titleChangedFromBefore || !isStuckOnOldTitle));
 
       if (arrivedAtTarget) {
         if (!window.__rsUserPaused && (state === -1 || state === 2 || state === 5 || state === null)) {
@@ -853,26 +772,18 @@
         if (domTitleSynced && !isStuckOnOldTitle) {
           ytmNavInFlight = false;
           notifyNavDone(curVid || videoId, videoId);
-          restoreVideoModeIfNeeded();
           restoreLyricsTabIfAppropriate();
           return;
         }
-        // Player ALREADY switched to the new track and is playing/loading, while mobile YTM froze
-        // the title text (e.g. after switching out of Video mode). Try one gentle SPA re-emit at 1.2s,
-        // then patch the frozen title/artist DOM in-place at 2.1s — NEVER hard-reload on Safari,
-        // because window.location.assign() kills active playback and forces "Start playback"!
-        if (elapsedMs >= 1200 && !retriedSpaOnce) {
-          retriedSpaOnce = true;
-          selectYtmPlayerPageTab(0);
-          dispatchPolymerNavigate(ytmApp, endpoint, true);
-          setTimeout(pollYtm, 450);
-          return;
-        }
-        if (elapsedMs >= 2100) {
+        // CRITICAL: Player/URL ALREADY switched! NEVER dispatch a second yt-navigate/ytmApp.navigate
+        // (doing so mid-load wipes <ytmusic-player>'s video frames & album art thumbnail to black!).
+        // Wait up to 3.0s for YouTube Music's own /next render; only patch title text in-place if still frozen.
+        if (elapsedMs >= 3000) {
           ytmNavInFlight = false;
-          syncStuckYtmMetadataUi(expectedTitle || vdTitle, expectedArtist || getLivePlayerData()?.author || "");
+          if (!domTitleSynced || isStuckOnOldTitle) {
+            syncStuckYtmMetadataUi(expectedTitle || vdTitle, expectedArtist || getLivePlayerData()?.author || "");
+          }
           notifyNavDone(curVid || videoId, videoId);
-          restoreVideoModeIfNeeded();
           restoreLyricsTabIfAppropriate();
           return;
         }
@@ -880,24 +791,24 @@
         return;
       }
 
-      // Player has not yet switched to target videoId (nor paired OMV videoId):
-      if (!retriedSpaOnce && elapsedMs >= (state === 3 ? 2100 : 1500)) {
+      // Neither videoId, URL, nor title has switched yet:
+      // Retry ONCE at 2.6s ONLY if the player isn't actively buffering/changing URL.
+      if (!retriedSpaOnce && !urlChanged && elapsedMs >= (state === 3 ? 3300 : 2600)) {
         retriedSpaOnce = true;
         selectYtmPlayerPageTab(0);
         dispatchPolymerNavigate(ytmApp, endpoint, true);
-        setTimeout(pollYtm, 350);
+        setTimeout(pollYtm, 400);
         return;
       }
 
-      if (elapsedMs >= 3900) {
+      if (elapsedMs >= 5400) {
         ytmNavInFlight = false;
-        // Never hard-reload if #movie_player already moved to a new track — patch frozen title in-place instead!
-        if (curVid && beforeVid && curVid !== beforeVid) {
+        // NEVER hard-reload if URL changed, videoId changed, title changed, OR audio is already playing!
+        if (urlChanged || playerSwitchedToNewId || titleChangedFromBefore || isActivelyPlaying) {
           if (!domTitleSynced || isStuckOnOldTitle) {
             syncStuckYtmMetadataUi(expectedTitle || vdTitle, expectedArtist || getLivePlayerData()?.author || "");
           }
-          notifyNavDone(curVid, videoId);
-          restoreVideoModeIfNeeded();
+          notifyNavDone(curVid || videoId, videoId);
           restoreLyricsTabIfAppropriate();
           return;
         }
@@ -938,13 +849,13 @@
         rememberSkippedTitle(lastYtmTarget.title);
       }
       const msSinceLast = Date.now() - lastYtmDispatchAt;
-      const shouldCoalesce = (ytmNavInFlight && msSinceLast < 1600) || msSinceLast < 1100;
+      const shouldCoalesce = (ytmNavInFlight && msSinceLast < 1600) || msSinceLast < 1000;
       if (shouldCoalesce) {
         ytmCoalesceTimer = setTimeout(() => {
           ytmCoalesceTimer = null;
           if (myToken !== navAttemptToken) return;
           executeYtmNavigation(ytmApp, payload, myToken);
-        }, 420);
+        }, 380);
       } else {
         executeYtmNavigation(ytmApp, payload, myToken);
       }
@@ -996,17 +907,16 @@
     }, 950);
   }
 
-  // Watch for manual taps inside ytmusic-player-page (e.g. going back to player from Lyrics)
-  // and immediately heal any title/videoId mismatch between #movie_player and ytmusic-player-bar!
+  // Track trusted taps on Song/Video toggle & player-page tabs WITHOUT ever firing extra yt-navigate events!
   if (window.location.hostname === "music.youtube.com") {
     window.addEventListener(
       "click",
       (e) => {
         if (!e.isTrusted) return;
         const path = typeof e.composedPath === "function" ? e.composedPath() : [e.target];
-        const inAvToggle = path.some((n) => (n?.tagName?.toLowerCase?.() || "") === "ytmusic-av-toggle");
-        if (inAvToggle) {
+        if (isSongVideoTogglePath(path)) {
           userTouchedAvToggleAt = Date.now();
+          driftMismatchStreak = 0;
           return;
         }
         const inPlayerPage = path.some((n) => {
@@ -1015,52 +925,30 @@
         });
         if (!inPlayerPage) return;
         userTouchedYtmTabAt = Date.now();
-
-        // Short check after user switches back from Lyrics/tabs: if player bar title doesn't match
-        // what #movie_player is actually playing, resync cleanly via yt-navigate!
-        setTimeout(() => {
-          if (Date.now() - lastYtmDispatchAt < 3500) return;
-          if (Date.now() - lastDesyncResyncAt < 4000) return;
-          const vd = getLivePlayerData();
-          const curVid = vd?.video_id;
-          const vdTitle = vd?.title;
-          const barTitle = getDisplayedTrackTitle();
-          if (!curVid || curVid.length !== 11 || !vdTitle || !barTitle) return;
-          if (!titlesMatchLoose(barTitle, vdTitle)) {
-            try {
-              const u = new URL(window.location.href);
-              const list = u.searchParams.get("list");
-              const idx = parseInt(u.searchParams.get("index") || "1", 10) || 1;
-              if (!list) return;
-              const ytmApp = document.querySelector("ytmusic-app");
-              if (!ytmApp) return;
-              lastDesyncResyncAt = Date.now();
-              const { endpoint } = buildWatchEndpoint(curVid, list, idx);
-              dispatchPolymerNavigate(ytmApp, endpoint, false);
-            } catch (_) {}
-          }
-        }, 350);
       },
       true
     );
   }
 
-
-  // Passive UI-vs-Player Drift Watchdog on YouTube Music:
-  // Catches late out-of-order /youtubei/v1/next responses after rapid skipping that overwrite
-  // ytmusic-player-bar / ytmusic-player-page back to an older track even if the user never clicks the player!
+  // Non-destructive Passive Drift Watchdog on YouTube Music:
+  // ONLY patches frozen text in-place when the visible title is provably stuck on a recently skipped
+  // old song — NEVER fires dispatchPolymerNavigate (which collapsed the player sheet on Song/Video switches!).
   if (window.location.hostname === "music.youtube.com") {
     setInterval(() => {
       if (!rawshuffleActive) {
         driftMismatchStreak = 0;
         return;
       }
-      // Wait until active skip / coalesce settles
       if (ytmCoalesceTimer || ytmNavInFlight) {
         driftMismatchStreak = 0;
         return;
       }
-      if (Date.now() - lastYtmDispatchAt < 1400) {
+      if (Date.now() - lastYtmDispatchAt < 2500) {
+        driftMismatchStreak = 0;
+        return;
+      }
+      // Stay completely hands-off for 8 seconds after any Song/Video tap
+      if (Date.now() - userTouchedAvToggleAt < 8000) {
         driftMismatchStreak = 0;
         return;
       }
@@ -1075,7 +963,6 @@
         return;
       }
 
-      // Check if player-bar title drifted away from what #movie_player is actually playing
       const matchesPlayer = titlesMatchLoose(barTitle, vdTitle);
       const recentTarget = lastYtmTarget && (Date.now() - lastYtmTarget.dispatchedAt < 15000) ? lastYtmTarget : null;
       const matchesTarget = recentTarget?.title ? titlesMatchLoose(barTitle, recentTarget.title) : false;
@@ -1085,8 +972,15 @@
         return;
       }
 
+      // Only act if the displayed title is provably one of our recently skipped old tracks
+      // (ignores normal ATV vs OMV title phrasing differences like "(Official Music Video)")
+      if (!isRecentlySkippedTitle(barTitle, vdTitle)) {
+        driftMismatchStreak = 0;
+        return;
+      }
+
       driftMismatchStreak++;
-      if (driftMismatchStreak < 2) return; // Require 2 consecutive ticks (~1.8s) to avoid false triggers mid-render
+      if (driftMismatchStreak < 2) return;
 
       const healKey = `${curVid}|${normalizeTitle(barTitle)}`;
       if (lastAutoHealedKey === healKey) return;
@@ -1094,32 +988,14 @@
       driftMismatchStreak = 0;
       lastDesyncResyncAt = Date.now();
 
-      try {
-        const u = new URL(window.location.href);
-        const list = recentTarget?.playlistId || u.searchParams.get("list");
-        const idx = recentTarget?.index || parseInt(u.searchParams.get("index") || "1", 10) || 1;
-        if (!list) return;
-        const ytmApp = document.querySelector("ytmusic-app");
-        if (!ytmApp) return;
-        const savedTab = getYtmSelectedTabIndex();
-        if (savedTab > 0) selectYtmPlayerPageTab(0);
-        const { endpoint } = buildWatchEndpoint(curVid, list, idx);
-        dispatchPolymerNavigate(ytmApp, endpoint, false);
-        setTimeout(() => {
-          const checkTitle = getDisplayedTrackTitle();
-          if (!titlesMatchLoose(checkTitle, vdTitle)) {
-            syncStuckYtmMetadataUi(
-              recentTarget?.title || vdTitle,
-              recentTarget?.artist || vd?.author || ""
-            );
-          }
-          if (!window.__rsUserPaused) forcePlayUnmuted();
-        }, 650);
-      } catch (_) {}
+      syncStuckYtmMetadataUi(
+        recentTarget?.title || vdTitle,
+        recentTarget?.artist || vd?.author || ""
+      );
     }, 900);
   }
 
-  // Recover playback if toggling fullscreen or Song/Video right around a skip causes Safari/YT Music to pause
+  // Recover playback if toggling fullscreen right around a skip causes Safari/YT Music to pause
   if (window.location.hostname === "music.youtube.com") {
     const onFullscreenToggle = () => {
       if (window.__rsUserPaused) return;
@@ -1132,12 +1008,16 @@
     document.addEventListener("webkitfullscreenchange", onFullscreenToggle, true);
   }
 
-  // Browser Back / Forward (popstate) recovery on YouTube Music
+  // Browser Back / Forward (popstate) recovery on YouTube Music — skips during Song/Video toggles or active skips
   window.addEventListener("popstate", () => {
     if (window.location.hostname !== "music.youtube.com") return;
+    if (Date.now() - userTouchedAvToggleAt < 4000 || ytmNavInFlight || Date.now() - lastYtmDispatchAt < 3500) {
+      return;
+    }
     if (popstateRecoveryTimer) clearTimeout(popstateRecoveryTimer);
     popstateRecoveryTimer = setTimeout(() => {
       popstateRecoveryTimer = null;
+      if (Date.now() - userTouchedAvToggleAt < 4000 || ytmNavInFlight) return;
       try {
         const u = new URL(window.location.href);
         if (u.pathname !== "/watch") return;
@@ -1147,7 +1027,7 @@
         if (!urlVid || urlVid.length !== 11 || !urlList) return;
         const curVid = getLivePlayerVideoId();
         const state = getLivePlayerState();
-        if (curVid !== urlVid || state === -1) {
+        if (curVid && curVid !== urlVid && state !== 3) {
           const ytmApp = document.querySelector("ytmusic-app");
           if (ytmApp) {
             selectYtmPlayerPageTab(0);
@@ -1157,7 +1037,7 @@
           }
         }
       } catch (_) {}
-    }, 450);
+    }, 550);
   });
 
   // Expose synchronous direct navigation for same-world Userscript / iOS / Android builds
