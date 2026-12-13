@@ -61,6 +61,7 @@ class MainActivity : AppCompatActivity() {
 
     private var customFullscreenView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private var chromeClient: WebChromeClient? = null
 
     private var currentSite: Site = Site.YOUTUBE
     private var userscriptSource: String = ""
@@ -157,8 +158,7 @@ class MainActivity : AppCompatActivity() {
                 "https://www.youtube.com",
                 "https://music.youtube.com"
             )
-            val combined = "$bgPlaybackShim
-$userscriptSource"
+            val combined = "$bgPlaybackShim\n$userscriptSource"
             WebViewCompat.addDocumentStartJavaScript(webView, combined, allowedOrigins)
             usingDocStartScript = true
         }
@@ -201,7 +201,7 @@ $userscriptSource"
             }
         }
 
-        webView.webChromeClient = object : WebChromeClient() {
+        val client = object : WebChromeClient() {
             override fun onCreateWindow(
                 view: WebView?,
                 isDialog: Boolean,
@@ -249,6 +249,8 @@ $userscriptSource"
                 }
             }
         }
+        chromeClient = client
+        webView.webChromeClient = client
     }
 
     private fun isYouTubeOrigin(url: String?): Boolean {
@@ -269,7 +271,7 @@ $userscriptSource"
         val scheme = uri.scheme?.lowercase() ?: return null
 
         if (scheme == "intent") {
-            val fallbackRegex = Regex("S\.browser_fallback_url=([^;]+)")
+            val fallbackRegex = Regex("""S\.browser_fallback_url=([^;]+)""")
             val match = fallbackRegex.find(raw)
             if (match != null) {
                 return Uri.decode(match.groupValues[1])
@@ -349,7 +351,7 @@ $userscriptSource"
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (customFullscreenView != null) {
-                    webView.webChromeClient?.onHideCustomView()
+                    chromeClient?.onHideCustomView()
                 } else if (webView.canGoBack()) {
                     webView.goBack()
                 } else {
