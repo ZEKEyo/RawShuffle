@@ -3,6 +3,7 @@
     <string name="app_name">RawShuffle</string>
     <string name="site_youtube">YouTube</string>
     <string name="site_yt_music">YT Music</string>
+    <string name="site_spotify">Spotify</string>
     <string name="cd_back">Back</string>
     <string name="cd_forward">Forward</string>
     <string name="cd_pip">Miniplayer Picture-in-Picture</string>

@@ -5,19 +5,19 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 Button(action: { model.goBack() }) {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 15, weight: .semibold))
-                        .frame(width: 28, height: 28)
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 24, height: 28)
                 }
                 .disabled(!model.canGoBack)
                 .opacity(model.canGoBack ? 1 : 0.35)
 
                 Button(action: { model.goForward() }) {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 15, weight: .semibold))
-                        .frame(width: 28, height: 28)
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 24, height: 28)
                 }
                 .disabled(!model.canGoForward)
                 .opacity(model.canGoForward ? 1 : 0.35)
@@ -31,21 +31,23 @@ struct ContentView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                .frame(maxWidth: 168)
+                .frame(maxWidth: 214)
 
                 Spacer(minLength: 2)
 
-                Button(action: { model.toggleMiniplayerPiP() }) {
-                    Image(systemName: "pip.enter")
-                        .font(.system(size: 15, weight: .semibold))
-                        .frame(width: 28, height: 28)
+                if model.currentSite != .spotify {
+                    Button(action: { model.toggleMiniplayerPiP() }) {
+                        Image(systemName: "pip.enter")
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(width: 26, height: 28)
+                    }
+                    .accessibilityLabel("Miniplayer Picture-in-Picture")
                 }
-                .accessibilityLabel("Miniplayer Picture-in-Picture")
 
                 Button(action: { model.openSearch() }) {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 15, weight: .semibold))
-                        .frame(width: 28, height: 28)
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 26, height: 28)
                 }
 
                 Menu {
@@ -59,15 +61,15 @@ struct ContentView: View {
                     if model.isLoading {
                         ProgressView()
                             .scaleEffect(0.72)
-                            .frame(width: 28, height: 28)
+                            .frame(width: 26, height: 28)
                     } else {
                         Image(systemName: "gearshape.fill")
-                            .font(.system(size: 15, weight: .semibold))
-                            .frame(width: 28, height: 28)
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(width: 26, height: 28)
                     }
                 }
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 6)
             .padding(.vertical, 6)
             .foregroundColor(Color(red: 52/255, green: 211/255, blue: 153/255))
             .background(Color(red: 15/255, green: 23/255, blue: 42/255))

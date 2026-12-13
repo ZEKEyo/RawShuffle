@@ -15,6 +15,7 @@ import android.util.Rational
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -43,6 +44,10 @@ class MainActivity : AppCompatActivity() {
         YT_MUSIC(
             "https://music.youtube.com/library/playlists",
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        ),
+        SPOTIFY(
+            "https://open.spotify.com/",
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         )
     }
 
@@ -53,6 +58,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnForward: ImageButton
     private lateinit var tabYouTube: TextView
     private lateinit var tabYtMusic: TextView
+    private lateinit var tabSpotify: TextView
     private lateinit var btnPip: ImageButton
     private lateinit var btnSearch: ImageButton
     private lateinit var btnMenu: ImageButton
@@ -101,6 +107,7 @@ class MainActivity : AppCompatActivity() {
         btnForward = findViewById(R.id.btnForward)
         tabYouTube = findViewById(R.id.tabYouTube)
         tabYtMusic = findViewById(R.id.tabYtMusic)
+        tabSpotify = findViewById(R.id.tabSpotify)
         btnPip = findViewById(R.id.btnPip)
         btnSearch = findViewById(R.id.btnSearch)
         btnMenu = findViewById(R.id.btnMenu)
@@ -156,7 +163,8 @@ class MainActivity : AppCompatActivity() {
             val allowedOrigins = setOf(
                 "https://m.youtube.com",
                 "https://www.youtube.com",
-                "https://music.youtube.com"
+                "https://music.youtube.com",
+                "https://open.spotify.com"
             )
             val combined = "$bgPlaybackShim\n$userscriptSource"
             WebViewCompat.addDocumentStartJavaScript(webView, combined, allowedOrigins)
@@ -202,6 +210,21 @@ class MainActivity : AppCompatActivity() {
         }
 
         val client = object : WebChromeClient() {
+            override fun onPermissionRequest(request: PermissionRequest?) {
+                if (request == null) return
+                val originHost = request.origin?.host?.lowercase() ?: ""
+                val wantsProtectedMedia = request.resources?.contains(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID) == true
+                if (wantsProtectedMedia && (originHost == "open.spotify.com" || originHost.endsWith(".spotify.com") || originHost.endsWith(".youtube.com"))) {
+                    runOnUiThread {
+                        try {
+                            request.grant(arrayOf(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID))
+                        } catch (_: Exception) {}
+                    }
+                    return
+                }
+                super.onPermissionRequest(request)
+            }
+
             override fun onCreateWindow(
                 view: WebView?,
                 isDialog: Boolean,
@@ -256,7 +279,7 @@ class MainActivity : AppCompatActivity() {
     private fun isYouTubeOrigin(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
         val host = Uri.parse(url).host?.lowercase() ?: return false
-        return host == "m.youtube.com" || host == "www.youtube.com" || host == "music.youtube.com"
+        return host == "m.youtube.com" || host == "www.youtube.com" || host == "music.youtube.com" || host == "open.spotify.com"
     }
 
     private fun injectUserscriptFallback() {
@@ -279,10 +302,25 @@ class MainActivity : AppCompatActivity() {
             val host = uri.host ?: ""
             val path = uri.encodedPath ?: ""
             val query = uri.encodedQuery?.let { "?$it" } ?: ""
-            if (host.contains("youtube.com")) {
+            if (host.contains("youtube.com") || host.contains("spotify.com")) {
                 return "https://$host$path$query"
             }
             return null
+        }
+
+        if (scheme == "spotify") {
+            val idx = raw.indexOf("://")
+            if (idx >= 0) {
+                var rest = raw.substring(idx + 3)
+                if (rest.startsWith("open.spotify.com/")) return "https://$rest"
+                if (!rest.startsWith("/")) rest = "/$rest"
+                return "https://open.spotify.com$rest"
+            }
+            val parts = raw.split(":")
+            if (parts.size >= 3) {
+                return "https://open.spotify.com/${parts[1]}/${parts[2]}"
+            }
+            return "https://open.spotify.com/"
         }
 
         if (scheme == "youtube" || scheme == "vnd.youtube" || scheme == "youtubemusic" || scheme == "vnd.youtube.music") {
@@ -313,6 +351,9 @@ class MainActivity : AppCompatActivity() {
         }
         tabYtMusic.setOnClickListener {
             if (currentSite != Site.YT_MUSIC) loadSite(Site.YT_MUSIC)
+        }
+        tabSpotify.setOnClickListener {
+            if (currentSite != Site.SPOTIFY) loadSite(Site.SPOTIFY)
         }
         btnPip.setOnClickListener {
             triggerMiniplayerPiP()
@@ -385,18 +426,21 @@ class MainActivity : AppCompatActivity() {
     private fun updateTabAppearance() {
         val accent = ContextCompat.getColor(this, R.color.rs_accent)
         val muted = ContextCompat.getColor(this, R.color.rs_text_muted)
-
-        if (currentSite == Site.YOUTUBE) {
-            tabYouTube.setBackgroundResource(R.drawable.bg_segment_selected)
-            tabYouTube.setTextColor(accent)
-            tabYtMusic.background = null
-            tabYtMusic.setTextColor(muted)
-        } else {
-            tabYtMusic.setBackgroundResource(R.drawable.bg_segment_selected)
-            tabYtMusic.setTextColor(accent)
-            tabYouTube.background = null
-            tabYouTube.setTextColor(muted)
+        val tabs = listOf(
+            Site.YOUTUBE to tabYouTube,
+            Site.YT_MUSIC to tabYtMusic,
+            Site.SPOTIFY to tabSpotify
+        )
+        for ((site, tv) in tabs) {
+            if (site == currentSite) {
+                tv.setBackgroundResource(R.drawable.bg_segment_selected)
+                tv.setTextColor(accent)
+            } else {
+                tv.background = null
+                tv.setTextColor(muted)
+            }
         }
+        btnPip.visibility = if (currentSite == Site.SPOTIFY) View.GONE else View.VISIBLE
     }
 
     private fun setLoading(loading: Boolean) {

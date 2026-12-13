@@ -5,6 +5,7 @@ import UIKit
 enum RawShuffleSite: String, CaseIterable, Identifiable {
     case youtube = "YouTube"
     case ytMusic = "YT Music"
+    case spotify = "Spotify"
 
     var id: String { rawValue }
 
@@ -14,6 +15,8 @@ enum RawShuffleSite: String, CaseIterable, Identifiable {
             return URL(string: "https://m.youtube.com/feed/playlists")!
         case .ytMusic:
             return URL(string: "https://music.youtube.com/library/playlists")!
+        case .spotify:
+            return URL(string: "https://open.spotify.com/")!
         }
     }
 }
@@ -156,7 +159,7 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
 
     func load(site: RawShuffleSite) {
         currentSite = site
-        if site == .ytMusic {
+        if site == .ytMusic || site == .spotify {
             webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
         } else {
             webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
@@ -176,6 +179,24 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
         guard let scheme = url.scheme?.lowercased() else { return nil }
         let isMusicScheme = scheme.contains("music")
         let host = isMusicScheme ? "music.youtube.com" : "m.youtube.com"
+
+        if scheme == "spotify" {
+            let raw = url.absoluteString
+            if let range = raw.range(of: "://") {
+                var rest = String(raw[range.upperBound...])
+                if rest.hasPrefix("open.spotify.com/") {
+                    return URL(string: "https://" + rest)
+                }
+                if !rest.hasPrefix("/") { rest = "/" + rest }
+                return URL(string: "https://open.spotify.com\(rest)")
+            }
+            // Handle spotify:playlist:<id> colon URIs
+            let colonParts = raw.split(separator: ":")
+            if colonParts.count >= 3 {
+                return URL(string: "https://open.spotify.com/\(colonParts[1])/\(colonParts[2])")
+            }
+            return URL(string: "https://open.spotify.com/")
+        }
 
         if scheme == "youtube" || scheme == "vnd.youtube" || scheme == "youtubemusic" || scheme == "vnd.youtube.music" {
             let raw = url.absoluteString
