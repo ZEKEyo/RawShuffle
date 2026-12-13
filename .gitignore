@@ -1,6 +1,7 @@
 dist/
 *.zip
 *.ipa
+*.apk
 *.dylib
 *.xcodeproj/
 node_modules/
@@ -9,4 +10,10 @@ companion/com.rawshuffle.companion.firefox.json
 mobile/ios-app/build-out/
 mobile/ios-app/Payload/
 mobile/ios-tweaks/dist/
+mobile/android-app/app/build/
+mobile/android-app/.gradle/
+mobile/android-app/release.keystore
+mobile/android-app/local.properties
 __pycache__/
+.DS_Store
+Thumbs.db

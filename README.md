@@ -1,4 +1,4 @@
-# RawShuffle — True Random Playlist Shuffle (YouTube & Spotify)
+# RawShuffle — True Random Playlist Shuffle
 
 <p>
   <a href="https://chromewebstore.google.com/detail/kpgjodgagibnijgjbedbfpnmddijijdh">
@@ -7,128 +7,76 @@
   <a href="https://microsoftedge.microsoft.com/addons/detail/rawshuffle-%E2%80%94-true-random-/ifnjccbiadefmpkbdlihamcfdpahbhcm">
     <img src="https://img.shields.io/badge/Microsoft_Edge_Add--ons-Install_(Edge_Desktop_/_Android)-0078D7?style=for-the-badge&logo=microsoftedge&logoColor=white" alt="Install on Microsoft Edge Add-ons (Edge Desktop &amp; Android)" />
   </a>
-  <!-- Uncomment once Firefox Add-ons review completes:
   <a href="https://addons.mozilla.org/firefox/addon/rawshuffle/">
-    <img src="https://img.shields.io/badge/Firefox_Add--ons-Install_for_Firefox-FF7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white" alt="Install on Firefox Add-ons" />
+    <img src="https://img.shields.io/badge/Firefox_Add--ons-Install_(Desktop_/_Android)-FF7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white" alt="Install on Firefox Add-ons (Desktop &amp; Android)" />
   </a>
-  -->
+  <a href="https://zekeyo.github.io/RawShuffle/">
+    <img src="https://img.shields.io/badge/Website-Landing_Page_%26_Privacy-10B981?style=for-the-badge&logo=githubpages&logoColor=white" alt="RawShuffle Landing Page &amp; Privacy Policy" />
+  </a>
 </p>
 
-**RawShuffle** is a free, open-source Chrome, Edge & Firefox extension that replaces YouTube's and Spotify Web's biased playlist shuffle with a **true, unbiased randomizer** that works across your **entire** playlist—even if it has 2,500+ songs.
+**RawShuffle** is a free, open-source playlist shuffler for **YouTube**, **YouTube Music**, and **Spotify** that replaces biased built-in shuffles with a **mathematically unbiased CSPRNG randomizer** across your **entire** playlist—even with **2,500+ songs**.
 
-> **Using the Spotify Desktop App instead of the browser?** Grab our companion Spicetify extension at **[ZEKEyo/RawShuffle-Spicetify](https://github.com/ZEKEyo/RawShuffle-Spicetify)** — includes beginner-friendly guides for **Official Spotify + Spicetify** (Windows/macOS/Linux) and an all-in-one ad-free **LibreSpot** setup for Windows.
-
-## Why RawShuffle?
-Built-in shuffles on YouTube and Spotify only index a small window of your playlist or heavily favor songs you recently played or liked. RawShuffle loads **every song** in your playlist (Public, Unlisted, or Private—no API key required), picks a mathematically unbiased random track from `1` to `N`, and jumps straight to it with instant autoplay.
-
-## Supported Browsers & Platforms
-
-### Browsers
-| Browser | Status | Notes |
-| :--- | :--- | :--- |
-| **Google Chrome, Brave, Vivaldi, Opera** | Supported | Install directly from the **[Chrome Web Store](https://chromewebstore.google.com/detail/kpgjodgagibnijgjbedbfpnmddijijdh)** (includes **Vivaldi Android**). Built-in global hotkeys (`Ctrl+Shift+7`–`0`) + optional Windows helper for `Alt+F5`–`F8`. |
-| **Microsoft Edge (Desktop & Android)** | Supported | Install directly from **[Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/rawshuffle-%E2%80%94-true-random-/ifnjccbiadefmpkbdlihamcfdpahbhcm)**. Built-in global hotkeys (`Ctrl+Shift+7`–`0`) + optional Windows helper for `Alt+F5`–`F8`. |
-| **Mozilla Firefox (Desktop & Android)** | Supported | Auto-pinned to toolbar; full `m.youtube.com` support on **Firefox for Android** (pairs great with uBlock Origin); use optional Windows helper on desktop for unfocused background hotkeys. |
-| **Safari (iOS, iPadOS & macOS)** | Supported | Works immediately on iOS Safari via [`userscript/RawShuffle.user.js`](userscript/RawShuffle.user.js) (Userscripts app, with 1-tap Miniplayer PiP), inside LiveContainer (`mobile/ios-app/`), or as an MV3 Safari Web Extension (`dist/safari`). |
-
-### Platforms & Websites
-| Platform / Website | Status | Notes |
-| :--- | :--- | :--- |
-| **YouTube (`youtube.com` & `m.youtube.com`)** | Supported | Full `1..N` playlist indexing on both desktop and mobile web (Public, Unlisted, and Private), instant skipping, PiP miniplayer support, and autoplay. |
-| **YouTube Music (`music.youtube.com`)** | Supported | Full `1..N` playlist indexing (Public, Unlisted, Private & Liked Music), movable floating bar with live `#X / Y` counter, native Next/Prev/MediaSession hijacking, and video Miniplayer (PiP). |
-| **Spotify Web (`open.spotify.com`)** | Supported | Opt-in inside the popup (requests `open.spotify.com` permission only when turned on). Supports playlists, Liked Songs, albums, Miniplayer, and a movable/hideable bar. |
-| **Spotify Desktop App (Spicetify)** | Supported | Available on **Spicetify Marketplace** and **[ZEKEyo/RawShuffle-Spicetify](https://github.com/ZEKEyo/RawShuffle-Spicetify)** (works with Official Spotify + Spicetify, or all-in-one ad-free Windows setup via LibreSpot). |
-| **SoundCloud & More** | Planned | Additional streaming platforms will be added based on community demand. |
+> **Using the Spotify Desktop App instead of the browser?** Grab the companion Spicetify extension at **[ZEKEyo/RawShuffle-Spicetify](https://github.com/ZEKEyo/RawShuffle-Spicetify)** (supports Official Spotify + Spicetify on Windows/macOS/Linux, or an all-in-one ad-free Windows setup via LibreSpot).
 
 ---
 
-## Features
-- **Works on Huge Playlists (2,500+ Songs):** Automatically indexes the entire playlist instead of stopping at the first 50–100 tracks.
-- **True Unbiased Randomness:** Picks every other song with an identical mathematical chance (`1 / (N - 1)`) via Web Crypto CSPRNG + rejection sampling, never repeating the same track back-to-back.
-- **Instant Playlist Search (`🔍`):** Search every loaded song in memory by title, artist, YouTube channel/uploader, album, or `#trackNumber` (`↑`/`↓`/`Enter`/`Esc`) without triggering site shortcuts while typing.
-- **Picture-in-Picture & Miniplayer Support:** Hooks the browser Media Session API and Spotify's floating Document Picture-in-Picture Miniplayer so Next/Previous buttons always follow RawShuffle.
-- **Full Manual-Pick History:** Clicking any song manually inserts it into your shuffle history so **Previous** and **Next** step cleanly through both random skips and manual song picks.
-- **Movable & Collapsible Floating Bar + Live Play/Pause (`⏮ ⏸ ⏭`):** Every RawShuffle bar includes a live-synced Play/Pause toggle between Previous and Next. Always draggable (`⋮⋮`) and collapsible (`—`) on YouTube Music, Spotify Web, and mobile (plus optional floating mode on desktop YouTube).
-- **Auto-Skip Blocking Popups:** Automatically confirms YouTube content warnings (*"I understand and wish to proceed"*) and *"Continue watching?" / "Are you still listening?"* prompts so hands-free playback never stalls.
-- **Exclusive Hotkey Platform Toggle:** Switch hotkeys between **YouTube** and **Spotify** inside the popup so having both playlists open at once never skips or pauses the wrong tab.
-- **Auto-Disable Native Shuffle & Smart Shuffle (ON by default, optional):** Automatically turns off YouTube's and Spotify's built-in shuffle buttons so they can't hijack your queue.
-- **Reduce Session Repeats (OFF by default, optional):** Pure uniform randomness by default, or flip ON to make tracks already heard this session much less likely to repeat.
-- **Lava Lamp Randomness (OFF by default, optional):** XOR-mixes extra entropy from Cloudflare's wall of lava lamps into your device's local CSPRNG (with instant offline fallback so skipping never lags).
+## Install & Platform Matrix
 
----
+Every GitHub Release automatically builds and attaches all **9 platform assets** via GitHub Actions.
 
-## Spotify Desktop App (Spicetify & Ad-Free Options)
-Prefer the **Spotify Desktop app** instead of Spotify Web? Use the dedicated Spicetify extension at **[ZEKEyo/RawShuffle-Spicetify](https://github.com/ZEKEyo/RawShuffle-Spicetify)**—it takes about 2 minutes to set up:
-
-| What you want | Recommended setup |
-| :--- | :--- |
-| **Official Spotify + RawShuffle (Main / Recommended)** | Install the standard [Spotify Desktop app](https://www.spotify.com/download) + [Spicetify](https://spicetify.app/docs/getting-started) + Marketplace, then install **RawShuffle** from the **Extensions** tab *(change **Sort by** to **Recently Updated** or click **Load more** before searching `RawShuffle`)*. Optional: grab **Adblockify** inside Marketplace. **[Step-by-step guide →](https://github.com/ZEKEyo/RawShuffle-Spicetify#method-1-official-spotify--spicetify-recommended)** |
-| **All-in-One Ad-Free Spotify ([SpotX](https://github.com/SpotX-Official/SpotX)) + Marketplace (Windows, no commands)** | Use **[LibreSpot](https://github.com/SysAdminDoc/LibreSpot)** — it bundles SpotX, Spicetify, and Marketplace together out of the box and avoids the missing-Marketplace conflict that happens when SpotX and Spicetify are installed separately. **[Step-by-step guide →](https://github.com/ZEKEyo/RawShuffle-Spicetify#method-2-all-in-one-ad-free-setup-with-librespot-windows)** |
-| **Manual / No-Marketplace Install** | Use the 1-click Windows `.bat` installer or copy `rawshuffle.js` straight into your Spicetify `Extensions` folder. **[Step-by-step guide →](https://github.com/ZEKEyo/RawShuffle-Spicetify#method-3-manual-install-advanced--no-marketplace)** |
-
----
-
-## Mobile Setup (Android APK, iOS LiveContainer App, `.dylib` Tweaks & Mobile Browsers)
-
-Everything for Android and iOS lives right inside this repository—and every GitHub Release automatically builds and attaches all **9 platform assets** (`rawshuffle-chrome.zip`, `rawshuffle-firefox.zip`, `rawshuffle-safari-webext.zip`, `rawshuffle-windows-companion.zip`, `RawShuffle.user.js`, `RawShuffle-Android.apk`, `RawShuffle-LiveContainer.ipa`, `RawShuffleSpotify.dylib`, and `RawShuffleYT.dylib`):
-
-| Option | Platform & Target | Setup & Highlights | Signing / Extra Tools? |
+| Platform | Supported Services | How to Install | Highlights |
 | :--- | :--- | :--- | :--- |
-| **A. Android Standalone App** *(Easiest for Android)* | Android 8.0+ (YouTube & YouTube Music) | Download **`RawShuffle-Android.apk`** from [Releases](https://github.com/ZEKEyo/RawShuffle/releases/latest) and install directly like any regular app (or auto-update via **[Obtainium](https://github.com/ImranR98/Obtainium)**). Includes background audio, Lock Screen/Bluetooth/Android Auto controls, native Picture-in-Picture (PiP), and in-app Google Sign-In. See [`mobile/android-app/`](mobile/android-app/). | **None** (direct APK install, never expires) |
-| **B. Android Mobile Browsers** | Firefox for Android, Edge Android, Vivaldi Android | Install RawShuffle from **[Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/rawshuffle-%E2%80%94-true-random-/ifnjccbiadefmpkbdlihamcfdpahbhcm)** (Edge), **[Chrome Web Store](https://chromewebstore.google.com/detail/kpgjodgagibnijgjbedbfpnmddijijdh)** (Vivaldi), or Firefox Add-ons (Firefox Android — pairs great with uBlock Origin). | **None** |
-| **C. iOS Safari Userscript** *(Easiest for iOS)* | iOS Safari (`m.youtube.com`, `music.youtube.com`) | Install the free **[Userscripts](https://apps.apple.com/us/app/userscripts/id1463298887)** App Store extension, save **[`RawShuffle.user.js`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffle.user.js)** into its folder, and enable **Userscripts** in *Settings → Apps → Safari → Extensions*. Includes SPA unmuted autoplay, 1-tap Miniplayer (`⧉`), background visibility guard, and compact movable `⏮ ⏸ ⏭` bar. | **None** (0 SideStore slots, never expires) |
-| **D. iOS LiveContainer App** | iOS YouTube & YouTube Music inside **[LiveContainer](https://github.com/LiveContainer/LiveContainer)** | Download **`RawShuffle-LiveContainer.ipa`** from [Releases](https://github.com/ZEKEyo/RawShuffle/releases/latest) and import into LiveContainer (`+`). Keeps Google Sign-In in-app, supports 1-swipe Miniplayer (PiP) + background audio, native YT Music Next/Prev + CarPlay/Lock Screen controls, and uses **0 App Extensions**. See [`mobile/ios-app/`](mobile/ios-app/). | **0 extra SideStore slots** |
-| **E. iOS Native `.dylib` Tweaks** *(Zero CydiaSubstrate)* | Native iOS **YouTube** ([YouMod](https://github.com/Tonwalter888/YouMod) / `uYouEnhanced`) & **Spotify** ([EeveeSpotifyReincarnated](https://github.com/SideloadLabs/EeveeSpotifyReincarnated) Unpatched) | Download **`RawShuffleYT.dylib`** and **`RawShuffleSpotify.dylib`** from [Releases](https://github.com/ZEKEyo/RawShuffle/releases/latest), place each in its own folder under `On My iPhone → LiveContainer → Tweaks/`, and assign via **LiveContainer → App Settings → Tweak Folder**. See [`mobile/ios-tweaks/`](mobile/ios-tweaks/). | **0 extra SideStore slots** |
+| **Chrome, Brave, Vivaldi, Opera** *(Desktop & Vivaldi Android)* | YouTube, YT Music, Spotify Web *(opt-in)* | **[Chrome Web Store](https://chromewebstore.google.com/detail/kpgjodgagibnijgjbedbfpnmddijijdh)** | Built-in global hotkeys (`Ctrl+Shift+7`–`0`) + optional Windows helper for `Alt+F5`–`F8`. |
+| **Microsoft Edge** *(Desktop & Android)* | YouTube, YT Music, Spotify Web *(opt-in)* | **[Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/rawshuffle-%E2%80%94-true-random-/ifnjccbiadefmpkbdlihamcfdpahbhcm)** | Built-in global hotkeys (`Ctrl+Shift+7`–`0`) + optional Windows helper for `Alt+F5`–`F8`. |
+| **Mozilla Firefox** *(Desktop & Android)* | YouTube, YT Music, Spotify Web *(opt-in)* | **[Firefox Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/rawshuffle/)** | Auto-pinned to toolbar; pairs great with uBlock Origin on Firefox Android; optional Windows helper for unfocused desktop hotkeys. |
+| **Android Standalone App** *(Android 8.0+)* | YouTube, YT Music, Spotify Web *(Widevine DRM)* | Download **[`RawShuffle-Android.apk`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffle-Android.apk)** *(or track via [Obtainium](https://github.com/ImranR98/Obtainium))* | Direct install, never expires. Background audio, Lock Screen/Bluetooth/Android Auto controls, native PiP, and in-app sign-in. See [`mobile/android-app/`](mobile/android-app/). |
+| **iOS Safari Userscript** *(Easiest for iOS)* | YouTube, YT Music, Spotify Web | Install **[Userscripts](https://apps.apple.com/us/app/userscripts/id1463298887)** → drop in **[`RawShuffle.user.js`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffle.user.js)** | 0 SideStore slots, never expires. SPA unmuted autoplay, sticky Song/Video toggle, 0:00 track start, 1-tap Miniplayer (`⧉`), and compact movable bar. |
+| **iOS LiveContainer App** *(0 App Extensions)* | YouTube, YT Music, Spotify *(Connect)* | Download **[`RawShuffle-LiveContainer.ipa`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffle-LiveContainer.ipa)** → import into **[LiveContainer](https://github.com/LiveContainer/LiveContainer)** | 0 extra SideStore slots. Keeps sign-in in-app, background audio, PiP, and CarPlay/Lock Screen controls. *(Note: iOS `WKWebView` lacks Widevine DRM, so the Spotify tab works for full indexing, search & Spotify Connect.)* See [`mobile/ios-app/`](mobile/ios-app/). |
+| **iOS Native `.dylib` Tweaks** *(Zero CydiaSubstrate)* | Native iOS YouTube ([YouMod](https://github.com/Tonwalter888/YouMod) / `uYouEnhanced`) & Spotify ([EeveeSpotifyReincarnated](https://github.com/SideloadLabs/EeveeSpotifyReincarnated)) | Download **[`RawShuffleYT.dylib`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffleYT.dylib)** & **[`RawShuffleSpotify.dylib`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffleSpotify.dylib)** | 0 extra SideStore slots. Order-preserving random jumps past YouTube's 200-song cap (`RawShuffleYT`) and Orbit CSPRNG hooks (`RawShuffleSpotify`). See [`mobile/ios-tweaks/`](mobile/ios-tweaks/). |
+| **Spotify Desktop App** *(Windows / macOS / Linux)* | Official Spotify Desktop App | **[ZEKEyo/RawShuffle-Spicetify](https://github.com/ZEKEyo/RawShuffle-Spicetify)** *(also on Spicetify Marketplace)* | 2-minute setup for Official Spotify + Spicetify or all-in-one ad-free Windows LibreSpot. |
+| **SoundCloud & More** | *Planned* | — | Additional streaming platforms will be considered based on community demand. |
 
-### Native iOS `.dylib` Highlights
-* **`RawShuffleYT.dylib` (YouTube iOS `v21.45.4` / YouMod):** Order-preserving random jumps via `YTWatchFlowController` (keeps your `1..N` playlist order), breaks YouTube's 200-song cap (`2,500+` background indexing), resets playback cleanly to `0:00`, and syncs both the draggable **`✓ #X/N`** pill and YouTube's native Engagement Panel header counter past `#200`.
-* **`RawShuffleSpotify.dylib` (Spotify iOS `v9.2.2` / EeveeSpotifyReincarnated Unpatched):** Hardware CSPRNG queue + C++ Orbit engine (`ESPContextPlayerClientImpl`) hooks while preserving manually queued tracks, plus Smart Shuffle blocker and optional **Reduce Session Repeats**.
+---
 
-## Easy Setup: Windows Background Hotkeys (`Alt+F5`, `Alt+F6`, `Alt+F7`)
+## Key Features
+- **Full Playlist Indexing (2,500+ Songs):** Loads Public, Unlisted, Private, and Liked playlists completely—no API key required—instead of looping over the first 50–200 tracks.
+- **True Unbiased Randomness:** Uses hardware Web Crypto CSPRNG (`crypto.getRandomValues`) with rejection sampling so every other track has an exact `1 / (N - 1)` probability, never repeating back-to-back.
+- **Smooth YouTube Music Experience:** Preserves your explicit **Song / Video** tab preference across skips (gracefully falling back to Song on audio-only tracks and returning to Video on the next video track), enforces clean `0:00` track starts, and avoids full page reloads so Safari autoplay stays unlocked.
+- **Instant Playlist Search (`🔍`):** Filter 100% of loaded songs locally by title, artist, channel, album, or `#number` (`↑`/`↓`/`Enter`/`Esc`) without triggering site shortcuts while typing.
+- **Movable & Collapsible Bar + Live Controls (`⏮ ⏸ ⏭`):** Draggable (`⋮⋮`) and collapsible (`—`) floating bar on YouTube Music, Spotify Web, and mobile (optional floating mode on desktop YouTube), plus full Media Session & PiP Miniplayer support.
+- **Manual-Pick History:** Clicking any track manually inserts it into shuffle history so **Previous** and **Next** step cleanly through both random skips and manual picks.
+- **Auto-Disable Native Shuffle & Blocking Popups:** Automatically disables native YouTube Shuffle and Spotify Smart Shuffle, and auto-confirms *"I understand and wish to proceed"* / *"Continue watching?"* prompts.
+- **Optional Modes:** Toggle **Reduce Session Repeats** (`0.25^plays` decay) or **Lava Lamp Randomness** (XOR-mixes Cloudflare LavaRand bytes from `csprng.xyz` with instant offline fallback).
+- **100% Local & Privacy-First:** Zero analytics, zero telemetry, zero ads, and zero data collection. Read the **[Privacy Policy](https://zekeyo.github.io/RawShuffle/privacy.html)**.
+
+---
+
+## Windows Background Hotkeys (`Alt+F5`–`Alt+F8`)
 Want to skip or pause YouTube or Spotify Web while your browser is minimized or while playing a full-screen game?
 
-### Why Does This Need a Separate Download?
-Browser extensions live inside a strict security sandbox and cannot listen to your keyboard outside the browser unless the browser allows it:
-- **Firefox's limit:** Firefox blocks extensions from listening to *any* keyboard shortcuts when the browser is minimized or unfocused. Without the helper, Firefox shortcuts only work while Firefox is the active window.
-- **Chrome's limit:** Chrome (and Edge/Brave) *does* allow extensions to use global shortcuts natively (`Ctrl+Shift+7`–`0`), **but** Google blocks extensions from binding `F1`–`F12` keys (like `Alt+F5`, `Alt+F6`, `Alt+F7`).
-
-### Do I Need to Install the Windows Helper?
-
-| Browser | Built-in Background Hotkeys (No Download) | Need the Windows Helper? |
+| Browser | Built-in Unfocused Hotkeys (No Download) | Need the Windows Helper? |
 | :--- | :--- | :--- |
-| **Chrome / Edge / Brave / Vivaldi** | **Yes** — `Ctrl+Shift+7` (Prev), `Ctrl+Shift+8` (Pause), `Ctrl+Shift+9` (Next), `Ctrl+Shift+0` (Toggle) work unfocused out of the box (customizable at `chrome://extensions/shortcuts`). | **Optional.** Only install it if you specifically want **`Alt+F5` / `Alt+F6` / `Alt+F7` / `Alt+F8`** (or other `F1`–`F12` keys) in the background. |
-| **Firefox** | **No** — `Alt+F5` / `Alt+F6` / `Alt+F7` / `Alt+F8` only work while Firefox is the active window. | **Yes**, if you want shortcuts to work while minimized or in another app/game. |
+| **Chrome / Edge / Brave / Vivaldi** | **Yes** — `Ctrl+Shift+7` (Prev), `Ctrl+Shift+8` (Pause), `Ctrl+Shift+9` (Next), `Ctrl+Shift+0` (Toggle) work unfocused out of the box (customizable at `chrome://extensions/shortcuts`). | **Optional.** Only needed if you want `Alt+F5`–`Alt+F8` (or other `F1`–`F12` keys) globally. |
+| **Firefox** | **No** — Firefox restricts extension shortcuts to the active window. | **Yes**, if you want hotkeys to work while Firefox is minimized or unfocused. |
 
-### 3-Step Install (Takes 30 Seconds)
-1. **Download & Unzip** [`rawshuffle-windows-companion.zip`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip) from the [Releases page](https://github.com/ZEKEyo/RawShuffle/releases/latest) (or use the `companion/` folder in this repo).
-2. **Double-click `Install-Windows-Hotkeys.bat`** and follow the quick prompt (no Administrator password needed). It automatically registers Chrome, Edge, Brave, and Firefox and installs cleanly into `%LOCALAPPDATA%\RawShuffle-Hotkeys`, so you can safely delete the unzipped Downloads folder afterward.
-3. Click the **RawShuffle** icon in your browser and turn **Windows Background Hotkeys** **ON**.
+### 3-Step Setup (No Admin Required)
+1. **Download & Unzip** [`rawshuffle-windows-companion.zip`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip) from [Releases](https://github.com/ZEKEyo/RawShuffle/releases/latest) (or use the `companion/` folder).
+2. **Double-click `Install-Windows-Hotkeys.bat`** — installs cleanly to `%LOCALAPPDATA%\RawShuffle-Hotkeys` and registers Chrome, Edge, Brave, and Firefox under `HKCU` (zero admin rights needed).
+3. Open the **RawShuffle** popup and flip **Windows Background Hotkeys** **ON** (click **Edit Keybinds** anytime to customize).
 
-- **Default Shortcuts:** `Alt+F5` (Previous), `Alt+F6` (Play/Pause), `Alt+F7` (Next), `Alt+F8` (Turn RawShuffle On/Off).
-- **Customizing Keys:** Click **Edit Keybinds** in the RawShuffle popup (or edit `config.json` in `%LOCALAPPDATA%\RawShuffle-Hotkeys`).
-
-### Security & How the Windows Hotkeys Helper Works
-Every file in `companion/` is readable plain text:
-- **What `Install-Windows-Hotkeys.bat` does:** Checks for Python 3, writes local Native Messaging JSON manifests, and adds user-level registry keys under `HKCU:\Software\...\NativeMessagingHosts\com.rawshuffle.companion`. **No Administrator privileges** are requested or needed.
-- **Not a keylogger:** `rawshuffle_companion.py` uses Windows' native `user32.RegisterHotKey()` API to subscribe *only* to the 4 configured shortcuts. Windows never sends any other keystrokes to the script.
-- **Zero internet, zero telemetry, zero dependencies:** Uses only Python's built-in standard library, makes zero network calls, and talks strictly to your browser over local `stdio`.
-- **No always-on background service:** Your browser launches the script only while the toggle is ON, and Windows terminates it immediately when you close your browser or turn the toggle OFF.
-- **1-click uninstall:** Double-click `Uninstall-Windows-Hotkeys.bat` (inside `%LOCALAPPDATA%\RawShuffle-Hotkeys`) to delete both the `HKCU` registry entries and the entire installed folder.
+### Security Summary
+Every file in [`companion/`](companion/) is readable plain text using only Python 3's standard library:
+- **Not a keylogger:** Uses Windows' `user32.RegisterHotKey()` to listen *only* to the 4 configured shortcuts.
+- **Zero internet / zero background daemon:** Communicates strictly over local `stdio` and exits immediately when your browser closes or the toggle is turned OFF.
+- **1-click uninstall:** Double-click `Uninstall-Windows-Hotkeys.bat` inside `%LOCALAPPDATA%\RawShuffle-Hotkeys`.
 
 ---
 
+## Building Locally
+- **Cross-platform (Node.js):** `npm run build` (outputs `dist/chrome`, `dist/firefox`, and `dist/safari`).
+- **Windows (No Node.js):** Double-click `Build-Extensions.bat`.
+- **All-Platform CI Release:** Tag `vX.Y.Z` or manually run **Actions → Build & Release RawShuffle (All Platforms)** to build browser zips, `RawShuffle.user.js`, `RawShuffle-Android.apk`, `RawShuffle-LiveContainer.ipa`, and both iOS `.dylib` tweaks.
+
 ## FAQ
-- **"Not trusted by Enhanced Safe Browsing" warning in Chrome?** Google shows this standard notice on newly published Chrome Web Store extensions for users with Chrome's optional *Enhanced protection* enabled until a new developer account builds a few months of history. RawShuffle is 100% open source and runs entirely locally.
-
-## Technical Details (Under the Hood)
-- **RNG Engine (`src/rng.js`):** Uses `crypto.getRandomValues()` (OS hardware CSPRNG) with **rejection sampling** to eliminate modulo bias. When **Lava Lamp Randomness** is enabled, pre-fetched Cloudflare LavaRand bytes are XOR-mixed with local CSPRNG output—so external entropy can only add unpredictability and never weaken or slow down local randomness. When **Reduce Session Repeats** is enabled, track weights decay exponentially (`0.25^plays`).
-- **Self-Hosted LavaRand Endpoint:** Includes `cloudflare-worker/worker.js` if you want to deploy your own free Cloudflare Worker endpoint.
-
-## Building & Loading Locally
-- **Windows (No Node.js needed):** Double-click `Build-Extensions.bat`.
-- **Cross-platform (Node.js):** Run `npm run build`.
-
-Then load the generated folders:
-- **Chrome / Edge / Brave / Vivaldi:** `chrome://extensions` → enable **Developer mode** → **Load unpacked** → select `dist/chrome`.
-- **Firefox:** `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on** → select `dist/firefox/manifest.json`.
-- **Safari (iOS / iPadOS / macOS):** Run the **Build Safari iOS IPA & Xcode Project** workflow under GitHub **Actions** (builds an unsigned `.ipa` for SideStore/LiveContainer plus an Xcode project), or upload `rawshuffle-safari-webext.zip` from Releases directly to **App Store Connect → Safari Web Extension Packager**.
+- **"Not trusted by Enhanced Safe Browsing" in Chrome?** Google displays this standard banner on newly published Chrome Web Store extensions for users with Chrome's *Enhanced protection* enabled until a developer account builds a few months of history. RawShuffle is 100% open source and runs entirely locally.
