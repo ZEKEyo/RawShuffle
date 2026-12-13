@@ -15,6 +15,12 @@ const DEFAULT_SETTINGS = {
   ytBarFloating: false,         // Optional movable floating bar on desktop YouTube
   hotkeyTarget: "youtube",      // Exclusive hotkey target: "youtube" | "spotify"
   companionEnabled: false,      // Optional Windows Background Hotkeys helper
+  customHotkeys: {
+    "prev-track": "Alt+F5",
+    "toggle-pause": "Alt+F6",
+    "next-track": "Alt+F7",
+    "toggle-shuffle": "Alt+F8"
+  },
   companionHotkeys: {
     "prev-track": "Alt+F5",
     "toggle-pause": "Alt+F6",
@@ -33,7 +39,16 @@ let lavaFetching = false;
 
 async function getSettings() {
   const stored = await api.storage.local.get(DEFAULT_SETTINGS);
-  return { ...DEFAULT_SETTINGS, ...stored };
+  const merged = { ...DEFAULT_SETTINGS, ...stored };
+  // Keep customHotkeys and companionHotkeys unified across upgrades
+  const effectiveHotkeys = {
+    ...DEFAULT_SETTINGS.customHotkeys,
+    ...(stored.companionHotkeys || {}),
+    ...(stored.customHotkeys || {})
+  };
+  merged.customHotkeys = effectiveHotkeys;
+  merged.companionHotkeys = effectiveHotkeys;
+  return merged;
 }
 
 async function hasSpotifyPermission() {
@@ -69,7 +84,7 @@ async function syncSpotifyScripts(enabled) {
       {
         id: "rawshuffle-spotify-content",
         matches: SPOTIFY_ORIGINS,
-        js: ["rng.js", "playlist-search.js", "spotify-content.js"],
+        js: ["rng.js", "playlist-search.js", "hotkeys.js", "spotify-content.js"],
         css: ["content.css"],
         runAt: "document_idle",
         persistAcrossSessions: true
@@ -89,7 +104,7 @@ async function syncSpotifyScripts(enabled) {
         .executeScript({ target: { tabId: tab.id }, files: ["spotify-bridge.js"], world: "MAIN" })
         .catch(() => {});
       await api.scripting
-        .executeScript({ target: { tabId: tab.id }, files: ["rng.js", "playlist-search.js", "spotify-content.js"] })
+        .executeScript({ target: { tabId: tab.id }, files: ["rng.js", "playlist-search.js", "hotkeys.js", "spotify-content.js"] })
         .catch(() => {});
     }
   } catch (_) {}
@@ -293,9 +308,41 @@ async function dispatchControlCommand(command, options = {}) {
   }
 }
 
-api.commands.onCommand.addListener((command) => {
-  dispatchControlCommand(command, { hotkeyOnly: true });
-});
+const lastHotkeyDispatchAt = new Map();
+
+async function dispatchHotkeyDeduped(command) {
+  const now = Date.now();
+  const prev = lastHotkeyDispatchAt.get(command) || 0;
+  if (now - prev < 250) return { ok: true, deduped: true };
+  lastHotkeyDispatchAt.set(command, now);
+  return dispatchControlCommand(command, { hotkeyOnly: true });
+}
+
+if (api.commands?.onCommand) {
+  api.commands.onCommand.addListener((command) => {
+    dispatchHotkeyDeduped(command);
+  });
+}
+
+async function broadcastSettingsToMediaTabs(settingsOverride = null) {
+  try {
+    const settings = settingsOverride || (await getSettings());
+    const broadcastUrls = [...YT_ORIGINS];
+    if (await hasSpotifyPermission()) {
+      broadcastUrls.push(...SPOTIFY_ORIGINS);
+    }
+    const mediaTabs = await api.tabs.query({ url: broadcastUrls });
+    for (const t of mediaTabs) {
+      api.tabs
+        .sendMessage(t.id, {
+          type: "SETTINGS_CHANGED",
+          settings,
+          companionConnected
+        })
+        .catch(() => {});
+    }
+  } catch (_) {}
+}
 
 async function connectCompanion() {
   if (companionPort) return true;
@@ -312,9 +359,10 @@ async function connectCompanion() {
 
     companionPort.onMessage.addListener((msg) => {
       if (msg && msg.action) {
-        dispatchControlCommand(msg.action, { hotkeyOnly: true });
+        dispatchHotkeyDeduped(msg.action);
       } else if (msg && msg.type === "status") {
         companionConnected = true;
+        broadcastSettingsToMediaTabs();
       }
     });
 
@@ -323,6 +371,7 @@ async function connectCompanion() {
       companionPort = null;
       companionConnected = false;
       companionLastError = err;
+      broadcastSettingsToMediaTabs();
     });
 
     companionPort.postMessage({
@@ -392,14 +441,24 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
       case "UPDATE_SETTINGS": {
         const prev = await getSettings();
-        const updated = { ...prev, ...(msg.patch || {}) };
+        const patch = { ...(msg.patch || {}) };
+        if (patch.customHotkeys || patch.companionHotkeys) {
+          const unified = {
+            ...(prev.customHotkeys || DEFAULT_SETTINGS.customHotkeys),
+            ...(patch.companionHotkeys || {}),
+            ...(patch.customHotkeys || {})
+          };
+          patch.customHotkeys = unified;
+          patch.companionHotkeys = unified;
+        }
+        const updated = { ...prev, ...patch };
         await api.storage.local.set(updated);
 
         if (updated.lavaRandEnabled) {
           refillLavaPool(false);
         }
 
-        if ("spotifyEnabled" in (msg.patch || {})) {
+        if ("spotifyEnabled" in patch) {
           if (!updated.spotifyEnabled && updated.hotkeyTarget === "spotify") {
             updated.hotkeyTarget = "youtube";
             await api.storage.local.set({ hotkeyTarget: "youtube" });
@@ -409,24 +468,17 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
         if (updated.companionEnabled) {
           const ok = await connectCompanion();
-          if (ok && companionPort && msg.patch?.companionHotkeys) {
+          if (ok && companionPort && (patch.customHotkeys || patch.companionHotkeys)) {
             companionPort.postMessage({
               type: "update-hotkeys",
-              hotkeys: updated.companionHotkeys
+              hotkeys: updated.customHotkeys
             });
           }
         } else {
           disconnectCompanion();
         }
 
-        const broadcastUrls = [...YT_ORIGINS];
-        if (await hasSpotifyPermission()) {
-          broadcastUrls.push(...SPOTIFY_ORIGINS);
-        }
-        const mediaTabs = await api.tabs.query({ url: broadcastUrls });
-        for (const t of mediaTabs) {
-          api.tabs.sendMessage(t.id, { type: "SETTINGS_CHANGED", settings: updated }).catch(() => {});
-        }
+        await broadcastSettingsToMediaTabs(updated);
 
         sendResponse({
           ok: true,

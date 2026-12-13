@@ -16,8 +16,11 @@
     autoDisableYtShuffle: true,
     reduceRepeats: false,
     lavaRandEnabled: false,
-    ytBarFloating: false
+    ytBarFloating: false,
+    customHotkeys: null
   };
+  let companionConnected = false;
+  let customHotkeyListener = null;
 
   let currentPlaylistId = null;
   let playlistTracks = [];
@@ -2752,9 +2755,61 @@
     applySavedBarPosition(bar, floating);
   }
 
+  const lastCmdExecutedAt = new Map();
+  function runLocalControlCommand(command) {
+    const now = Date.now();
+    if (command === "prev-track" || command === "toggle-pause" || command === "next-track" || command === "toggle-shuffle") {
+      const prev = lastCmdExecutedAt.get(command) || 0;
+      if (now - prev < 260) return;
+      lastCmdExecutedAt.set(command, now);
+    }
+    switch (command) {
+      case "prev-track":
+        playPrevShuffledTrack();
+        break;
+      case "toggle-pause":
+        togglePlayPause();
+        break;
+      case "next-track":
+        if (settings.enabled && getPlaylistIdFromUrl()) {
+          playNextRandomTrack();
+        } else {
+          document.querySelector(".ytp-next-button, ytmusic-player-bar .next-button")?.click();
+        }
+        break;
+      case "toggle-shuffle":
+        toggleRawShuffle();
+        break;
+      case "open-search":
+        openPlaylistSearch();
+        break;
+      case "reset-bar-position":
+        resetBarPosition(true);
+        break;
+    }
+  }
+
+  function syncCustomHotkeyListener() {
+    if (!window.RawShuffleHotkeys) return;
+    if (!customHotkeyListener) {
+      customHotkeyListener = window.RawShuffleHotkeys.attachPageListener({
+        onTrigger: (action) => runLocalControlCommand(action)
+      });
+    }
+    const map = settings.customHotkeys || settings.companionHotkeys || null;
+    customHotkeyListener.update(map, {
+      companionConnected: Boolean(settings.companionEnabled && companionConnected),
+      enabled: true
+    });
+  }
+
   api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.type === "SETTINGS_CHANGED") {
       settings = { ...settings, ...msg.settings };
+      if (typeof msg.companionConnected === "boolean") {
+        companionConnected = msg.companionConnected;
+      }
+      syncCustomHotkeyListener();
       if (settings.enabled) {
         killYouTubeNativeShuffle();
         const pid = getPlaylistIdFromUrl();
@@ -2766,30 +2821,7 @@
     }
 
     if (msg?.type === "RAWSHUFFLE_COMMAND") {
-      switch (msg.command) {
-        case "prev-track":
-          playPrevShuffledTrack();
-          break;
-        case "toggle-pause":
-          togglePlayPause();
-          break;
-        case "next-track":
-          if (settings.enabled && getPlaylistIdFromUrl()) {
-            playNextRandomTrack();
-          } else {
-            document.querySelector(".ytp-next-button, ytmusic-player-bar .next-button")?.click();
-          }
-          break;
-        case "toggle-shuffle":
-          toggleRawShuffle();
-          break;
-        case "open-search":
-          openPlaylistSearch();
-          break;
-        case "reset-bar-position":
-          resetBarPosition(true);
-          break;
-      }
+      runLocalControlCommand(msg.command);
       sendResponse({ ok: true });
       return;
     }
@@ -2844,6 +2876,10 @@
     if (res?.settings) {
       settings = { ...settings, ...res.settings };
     }
+    if (typeof res?.companionConnected === "boolean") {
+      companionConnected = res.companionConnected;
+    }
+    syncCustomHotkeyListener();
 
     interceptYouTubePlayerButtons();
     await handlePageChange();

@@ -117,7 +117,7 @@
 
     <section id="card-hotkeys" class="card">
       <div class="section-header">
-        <span class="setting-title">Keyboard Shortcuts</span>
+        <span class="setting-title">Keyboard &amp; Mouse Hotkeys</span>
         <button id="btn-edit-shortcuts" class="link-btn">Edit Keybinds</button>
       </div>
       <div class="hotkey-target-row">
@@ -140,6 +140,7 @@
           </div>
         </div>
         <div id="keybind-editor-msg" class="micro-meta"></div>
+        <button id="btn-browser-shortcuts" type="button" class="link-btn link-btn-sm hidden">Open Browser Global Shortcuts</button>
       </div>
 
       <div class="divider"></div>
@@ -147,7 +148,7 @@
       <div class="setting-row">
         <div>
           <div class="setting-title">Windows Background Hotkeys</div>
-          <div class="setting-desc">Lets you use Alt+F5, Alt+F6, and Alt+F7 anywhere on Windows—even while gaming or minimized.</div>
+          <div class="setting-desc">Lets your custom keyboard &amp; mouse combos work globally anywhere on Windows—even while gaming or minimized.</div>
         </div>
         <label class="switch">
           <input type="checkbox" id="opt-companion" />
@@ -162,11 +163,12 @@
       <div class="footer-right">
         <a href="https://github.com/ZEKEyo/RawShuffle" target="_blank">GitHub</a>
         <span>·</span>
-        <span>v1.4.0</span>
+        <span>v1.4.1</span>
       </div>
     </footer>
   </div>
 
+  <script src="../hotkeys.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

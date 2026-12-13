@@ -52,7 +52,7 @@ Every GitHub Release automatically builds and attaches all **9 platform assets**
 
 ---
 
-## Windows Background Hotkeys (`Alt+F5`–`Alt+F8`)
+## Universal Keyboard & Mouse Hotkeys (`Alt+F5`–`F8`, `Alt+Mouse4`, `MiddleClick`, etc.)
 Want to skip or pause YouTube or Spotify Web while your browser is minimized or while playing a full-screen game?
 
 | Browser | Built-in Unfocused Hotkeys (No Download) | Need the Windows Helper? |
@@ -67,7 +67,7 @@ Want to skip or pause YouTube or Spotify Web while your browser is minimized or 
 
 ### Security Summary
 Every file in [`companion/`](companion/) is readable plain text using only Python 3's standard library:
-- **Not a keylogger:** Uses Windows' `user32.RegisterHotKey()` to listen *only* to the 4 configured shortcuts.
+- **Not a keylogger & zero game latency:** Uses `user32.RegisterHotKey()` for standard keyboard combos and targeted `GetAsyncKeyState()` checks *only* for your 4 configured mouse/chord bindings—zero low-level OS hooks (`WH_KEYBOARD_LL`/`WH_MOUSE_LL`).
 - **Zero internet / zero background daemon:** Communicates strictly over local `stdio` and exits immediately when your browser closes or the toggle is turned OFF.
 - **1-click uninstall:** Double-click `Uninstall-Windows-Hotkeys.bat` inside `%LOCALAPPDATA%\RawShuffle-Hotkeys`.
 

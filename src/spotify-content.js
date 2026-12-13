@@ -20,8 +20,11 @@
     reduceRepeats: false,
     lavaRandEnabled: false,
     spotifyEnabled: false,
-    spotifyBarHidden: false
+    spotifyBarHidden: false,
+    customHotkeys: null
   };
+  let companionConnected = false;
+  let customHotkeyListener = null;
 
   let currentCollection = null; // { kind: "playlist"|"liked"|"album", id, key, contextUri }
   let playlistTracks = [];
@@ -1667,9 +1670,61 @@
     renderUI();
   }
 
+  const lastSpCmdAt = new Map();
+  function runSpotifyControlCommand(command) {
+    const now = Date.now();
+    if (command === "prev-track" || command === "toggle-pause" || command === "next-track" || command === "toggle-shuffle") {
+      const prev = lastSpCmdAt.get(command) || 0;
+      if (now - prev < 260) return;
+      lastSpCmdAt.set(command, now);
+    }
+    switch (command) {
+      case "prev-track":
+        playPrevShuffledTrack();
+        break;
+      case "toggle-pause":
+        togglePlayPause();
+        break;
+      case "next-track":
+        if (settings.enabled && currentCollection) {
+          playNextRandomTrack();
+        } else {
+          document.querySelector('button[data-testid="control-button-skip-forward"]')?.click();
+        }
+        break;
+      case "toggle-shuffle":
+        toggleRawShuffle();
+        break;
+      case "open-search":
+        openPlaylistSearch();
+        break;
+      case "reset-bar-position":
+        resetBarPosition(true);
+        break;
+    }
+  }
+
+  function syncSpotifyCustomHotkeys() {
+    if (!window.RawShuffleHotkeys) return;
+    if (!customHotkeyListener) {
+      customHotkeyListener = window.RawShuffleHotkeys.attachPageListener({
+        onTrigger: (action) => runSpotifyControlCommand(action)
+      });
+    }
+    const map = settings.customHotkeys || settings.companionHotkeys || null;
+    customHotkeyListener.update(map, {
+      companionConnected: Boolean(settings.companionEnabled && companionConnected),
+      enabled: Boolean(settings.spotifyEnabled)
+    });
+  }
+
   api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.type === "SETTINGS_CHANGED") {
       settings = { ...settings, ...msg.settings };
+      if (typeof msg.companionConnected === "boolean") {
+        companionConnected = msg.companionConnected;
+      }
+      syncSpotifyCustomHotkeys();
       if (settings.enabled && settings.spotifyEnabled) {
         killSpotifyNativeShuffle();
         const col = parseCollectionFromUrl();
@@ -1681,30 +1736,7 @@
     }
 
     if (msg?.type === "RAWSHUFFLE_COMMAND") {
-      switch (msg.command) {
-        case "prev-track":
-          playPrevShuffledTrack();
-          break;
-        case "toggle-pause":
-          togglePlayPause();
-          break;
-        case "next-track":
-          if (settings.enabled && currentCollection) {
-            playNextRandomTrack();
-          } else {
-            document.querySelector('button[data-testid="control-button-skip-forward"]')?.click();
-          }
-          break;
-        case "toggle-shuffle":
-          toggleRawShuffle();
-          break;
-        case "open-search":
-          openPlaylistSearch();
-          break;
-        case "reset-bar-position":
-          resetBarPosition(true);
-          break;
-      }
+      runSpotifyControlCommand(msg.command);
       sendResponse({ ok: true });
       return;
     }
@@ -1740,7 +1772,11 @@
       if (res?.settings) {
         settings = { ...settings, ...res.settings };
       }
+      if (typeof res?.companionConnected === "boolean") {
+        companionConnected = res.companionConnected;
+      }
     } catch (_) {}
+    syncSpotifyCustomHotkeys();
 
     window.postMessage({ type: "RAWSHUFFLE_SP_PING" }, "*");
     await handleUrlChange();

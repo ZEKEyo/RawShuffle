@@ -1,6 +1,6 @@
 # RawShuffle — Windows Background Hotkeys Helper
 
-Want to press **`Alt+F5`** (Previous), **`Alt+F6`** (Play/Pause), **`Alt+F7`** (Next), or **`Alt+F8`** (Toggle) to control YouTube or Spotify Web even when your browser is minimized or you're playing a full-screen game? This tiny optional helper makes that work on **Chrome, Edge, Brave, and Firefox**.
+Want to press **almost any combination of keyboard keys and mouse buttons** (like **`Alt+F5`–`F8`**, **`Alt+Mouse4`**, **`Ctrl+Mouse5`**, **`MiddleClick`**, **`Mouse4+Mouse5`**, **`Numpad+`**, or **`F9`**) to control YouTube, YouTube Music, or Spotify Web even when your browser is minimized or you're playing a full-screen game? This tiny optional helper makes that work on **Chrome, Edge, Brave, and Firefox**.
 
 ## Why Can't This Just Run Inside the Extension?
 Browser extensions live inside a strict security sandbox and cannot listen to your keyboard outside the browser unless the browser explicitly allows it:
@@ -35,8 +35,8 @@ You should never run a `.bat` or `.py` file without knowing exactly what it does
   - Adds user-level registry keys under `HKCU:\Software\...\NativeMessagingHosts\com.rawshuffle.companion` for Chrome, Edge, Brave, and Firefox.
   - **No Administrator privileges** are ever requested or used, and no system files are modified.
 - **Not a keylogger:**
-  - `rawshuffle_companion.py` uses Windows' built-in `user32.RegisterHotKey()` API.
-  - That API only notifies the script when you press one of the **4 exact key combinations** listed in `config.json`. Windows **never** sends your typing, passwords, or any other keys to this script.
+  - `rawshuffle_companion.py` uses **zero low-level keyboard/mouse hooks** (`WH_KEYBOARD_LL` / `WH_MOUSE_LL`).
+  - Standard keyboard combos use Windows' built-in `user32.RegisterHotKey()`. Mouse buttons, keyboard+mouse combos, single keys, and multi-key chords use targeted `GetAsyncKeyState()` checks **strictly for the exact configured keys in `config.json`** — it never logs typing, passwords, or unconfigured keys, and adds zero mouse input latency in games.
 - **Zero internet access & zero third-party packages:**
   - Uses only Python's built-in standard library (`ctypes`, `json`, `struct`, `threading`).
   - Makes **zero** network requests and collects zero telemetry. It communicates exclusively with your browser over a local `stdio` pipe.

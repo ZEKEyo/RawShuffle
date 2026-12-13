@@ -52,7 +52,8 @@ const els = {
   keybindEditorMsg: document.getElementById("keybind-editor-msg"),
   btnResetKeybinds: document.getElementById("btn-reset-keybinds"),
   btnCancelKeybinds: document.getElementById("btn-cancel-keybinds"),
-  btnSaveKeybinds: document.getElementById("btn-save-keybinds")
+  btnSaveKeybinds: document.getElementById("btn-save-keybinds"),
+  btnBrowserShortcuts: document.getElementById("btn-browser-shortcuts")
 };
 
 let currentSettings = {};
@@ -74,39 +75,178 @@ function setStatusWithGuideLink(el, prefixText) {
   el.appendChild(link);
 }
 
-function keyEventToCombo(e) {
-  const mods = [];
-  if (e.ctrlKey) mods.push("Ctrl");
-  if (e.altKey) mods.push("Alt");
-  if (e.shiftKey) mods.push("Shift");
-  if (e.metaKey) mods.push("Command");
+let activeRecorder = null; // { name, input, held: Set, peak: Set, prevVal: string }
 
-  const ignoreKeys = new Set(["Control", "Alt", "Shift", "Meta"]);
-  if (ignoreKeys.has(e.key)) return null;
+function getEffectiveHotkeysMap(cmds = []) {
+  const custom = currentSettings.customHotkeys || currentSettings.companionHotkeys || null;
+  const out = {};
+  for (const name of Object.keys(CMD_LABELS)) {
+    if (custom && typeof custom[name] === "string") {
+      out[name] = custom[name];
+    } else {
+      const found = cmds.find((c) => c.name === name);
+      out[name] = found?.shortcut || DEFAULT_HOTKEYS[name];
+    }
+  }
+  return out;
+}
 
-  let keyName = "";
-  if (/^F([1-9]|1[0-2])$/i.test(e.key)) {
-    keyName = e.key.toUpperCase();
-  } else if (/^[a-zA-Z0-9]$/.test(e.key)) {
-    keyName = e.key.toUpperCase();
-  } else {
-    const specialMap = {
-      ArrowLeft: "Left",
-      ArrowRight: "Right",
-      ArrowUp: "Up",
-      ArrowDown: "Down",
-      " ": "Space",
-      Home: "Home",
-      End: "End",
-      PageUp: "PageUp",
-      PageDown: "PageDown"
-    };
-    keyName = specialMap[e.key] || "";
+function stopActiveRecorder(commit = false) {
+  if (!activeRecorder) return;
+  const rec = activeRecorder;
+  activeRecorder = null;
+  rec.input.classList.remove("is-recording");
+
+  if (commit && rec.peak.size > 0 && window.RawShuffleHotkeys) {
+    const combo = window.RawShuffleHotkeys.formatCombo(rec.peak);
+    const parsed = window.RawShuffleHotkeys.parseCombo(combo);
+    if (parsed) {
+      draftKeybinds[rec.name] = parsed.raw;
+      rec.input.value = parsed.raw;
+      if (parsed.hasWheel && currentSettings.companionEnabled) {
+        els.keybindEditorMsg.textContent = "Wheel combos work inside YouTube/Spotify tabs (mouse buttons & keyboard combos work globally on Windows).";
+      } else {
+        els.keybindEditorMsg.textContent = "";
+      }
+      return;
+    }
+    els.keybindEditorMsg.textContent = "Add a key or mouse button (plain LeftClick or modifier alone isn't allowed).";
   }
 
-  if (!keyName || mods.length === 0) return null;
-  return [...mods, keyName].join("+");
+  rec.input.value = draftKeybinds[rec.name] || "Not set";
 }
+
+function startRecordingFor(name, input) {
+  if (activeRecorder && activeRecorder.input === input) return;
+  stopActiveRecorder(false);
+  activeRecorder = {
+    name,
+    input,
+    held: new Set(),
+    peak: new Set(),
+    prevVal: draftKeybinds[name] || ""
+  };
+  input.classList.add("is-recording");
+  input.value = "Press keys / mouse…";
+  els.keybindEditorMsg.textContent = "Hold any keyboard + mouse combo, then release (Esc cancels).";
+}
+
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (!activeRecorder || !window.RawShuffleHotkeys) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+
+    if (e.key === "Escape" && activeRecorder.peak.size === 0) {
+      stopActiveRecorder(false);
+      els.keybindEditorMsg.textContent = "";
+      return;
+    }
+
+    const tok = window.RawShuffleHotkeys.keyEventToToken(e);
+    if (!tok) return;
+    activeRecorder.held.add(tok);
+    activeRecorder.peak.add(tok);
+    activeRecorder.input.value = window.RawShuffleHotkeys.formatCombo(activeRecorder.peak);
+  },
+  true
+);
+
+window.addEventListener(
+  "keyup",
+  (e) => {
+    if (!activeRecorder || !window.RawShuffleHotkeys) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const tok = window.RawShuffleHotkeys.keyEventToToken(e);
+    if (tok) activeRecorder.held.delete(tok);
+    if (activeRecorder.held.size === 0 && activeRecorder.peak.size > 0) {
+      stopActiveRecorder(true);
+    }
+  },
+  true
+);
+
+window.addEventListener(
+  "mousedown",
+  (e) => {
+    if (!activeRecorder || !window.RawShuffleHotkeys) return;
+    const tok = window.RawShuffleHotkeys.mouseButtonToToken(e.button);
+    if (!tok) return;
+
+    // Plain LeftClick with nothing held clicks outside/another control normally
+    if (tok === "LeftClick" && activeRecorder.held.size === 0) {
+      if (e.target !== activeRecorder.input) {
+        stopActiveRecorder(false);
+      }
+      return;
+    }
+
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    activeRecorder.held.add(tok);
+    activeRecorder.peak.add(tok);
+    activeRecorder.input.value = window.RawShuffleHotkeys.formatCombo(activeRecorder.peak);
+  },
+  true
+);
+
+window.addEventListener(
+  "mouseup",
+  (e) => {
+    if (!activeRecorder || !window.RawShuffleHotkeys) return;
+    const tok = window.RawShuffleHotkeys.mouseButtonToToken(e.button);
+    if (!tok) return;
+    if (!activeRecorder.held.has(tok) && !activeRecorder.peak.has(tok)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    activeRecorder.held.delete(tok);
+    if (activeRecorder.held.size === 0 && activeRecorder.peak.size > 0) {
+      stopActiveRecorder(true);
+    }
+  },
+  true
+);
+
+window.addEventListener(
+  "auxclick",
+  (e) => {
+    if (!activeRecorder) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+  },
+  true
+);
+
+window.addEventListener(
+  "contextmenu",
+  (e) => {
+    if (!activeRecorder) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+  },
+  true
+);
+
+window.addEventListener(
+  "wheel",
+  (e) => {
+    if (!activeRecorder || !window.RawShuffleHotkeys) return;
+    if (activeRecorder.held.size === 0 || e.deltaY === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    const wTok = e.deltaY < 0 ? "WheelUp" : "WheelDown";
+    activeRecorder.peak.add(wTok);
+    stopActiveRecorder(true);
+  },
+  { capture: true, passive: false }
+);
 
 async function renderHotkeys() {
   if (isMobileBrowser || !api.commands?.getAll) {
@@ -114,21 +254,32 @@ async function renderHotkeys() {
     return;
   }
   const cmds = await api.commands.getAll();
+  const effectiveMap = getEffectiveHotkeysMap(cmds);
   els.hotkeysList.textContent = "";
   const usingWindowsHelper = Boolean(currentSettings.companionEnabled && currentCompanionConnected);
 
-  for (const cmd of cmds) {
-    if (!CMD_LABELS[cmd.name]) continue;
+  for (const name of Object.keys(CMD_LABELS)) {
     const row = document.createElement("div");
     row.className = "hotkey-row";
-    const shortcutText =
-      usingWindowsHelper && currentSettings.companionHotkeys?.[cmd.name]
-        ? `${currentSettings.companionHotkeys[cmd.name]} (Windows)`
-        : cmd.shortcut
-        ? `${cmd.shortcut}${!isFirefox ? " (Global)" : ""}`
-        : "Not set — click Edit Keybinds";
+    const combo = effectiveMap[name] || "";
+    const parsed = combo && window.RawShuffleHotkeys ? window.RawShuffleHotkeys.parseCombo(combo) : null;
+    const browserCmd = cmds.find((c) => c.name === name);
+
+    let shortcutText = "Not set";
+    if (combo) {
+      if (usingWindowsHelper && parsed && !parsed.hasWheel) {
+        shortcutText = `${combo} (Windows)`;
+      } else if (!isFirefox && browserCmd?.shortcut && combo === DEFAULT_HOTKEYS[name] && !currentSettings.customHotkeys) {
+        shortcutText = `${browserCmd.shortcut} (Global)`;
+      } else {
+        shortcutText = `${combo} (Tab)`;
+      }
+    } else if (!isFirefox && browserCmd?.shortcut) {
+      shortcutText = `${browserCmd.shortcut} (Global)`;
+    }
+
     const labelSpan = document.createElement("span");
-    labelSpan.textContent = CMD_LABELS[cmd.name];
+    labelSpan.textContent = CMD_LABELS[name];
     const kbdEl = document.createElement("kbd");
     kbdEl.textContent = shortcutText;
     row.appendChild(labelSpan);
@@ -139,27 +290,20 @@ async function renderHotkeys() {
 
 async function openKeybindEditor() {
   if (isMobileBrowser || !api.commands?.getAll) return;
-  const usingWindowsHelper = Boolean(currentSettings.companionEnabled && currentCompanionConnected);
-  if (!isFirefox && !usingWindowsHelper) {
-    api.tabs.create({ url: "chrome://extensions/shortcuts" });
-    return;
-  }
-
   const cmds = await api.commands.getAll();
-  draftKeybinds = {};
-  for (const name of Object.keys(CMD_LABELS)) {
-    if (usingWindowsHelper) {
-      draftKeybinds[name] = currentSettings.companionHotkeys?.[name] || DEFAULT_HOTKEYS[name];
-    } else {
-      const found = cmds.find((c) => c.name === name);
-      draftKeybinds[name] = found?.shortcut || DEFAULT_HOTKEYS[name];
-    }
-  }
+  draftKeybinds = getEffectiveHotkeysMap(cmds);
 
-  els.keybindEditorHint.textContent = currentSettings.companionEnabled
-    ? "Editing Windows Background Hotkeys — click a box and press your combo."
-    : "Editing Firefox shortcuts — click a box and press your combo.";
+  const usingWindowsHelper = Boolean(currentSettings.companionEnabled && currentCompanionConnected);
+  els.keybindEditorHint.textContent = usingWindowsHelper
+    ? "Click a box and press almost any keyboard + mouse combo (syncs globally to Windows)."
+    : "Click a box and press almost any keyboard + mouse combo (works in tabs; turn on Windows Helper below for global use).";
   els.keybindEditorMsg.textContent = "";
+
+  if (!isFirefox) {
+    els.btnBrowserShortcuts?.classList.remove("hidden");
+  } else {
+    els.btnBrowserShortcuts?.classList.add("hidden");
+  }
 
   els.keybindEditorRows.textContent = "";
   for (const [name, label] of Object.entries(CMD_LABELS)) {
@@ -169,29 +313,43 @@ async function openKeybindEditor() {
     const span = document.createElement("span");
     span.textContent = label;
 
+    const wrap = document.createElement("div");
+    wrap.className = "keybind-input-wrap";
+
     const input = document.createElement("input");
     input.type = "text";
     input.readOnly = true;
     input.className = "keybind-input";
-    input.value = draftKeybinds[name];
+    input.value = draftKeybinds[name] || "Not set";
     input.dataset.cmd = name;
-    input.title = "Click and press a modifier + key (e.g. Alt+F7)";
+    input.title = "Click and press any keyboard + mouse combo (e.g. Alt+Mouse4, MiddleClick, F9)";
 
-    input.addEventListener("keydown", (e) => {
+    input.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const combo = keyEventToCombo(e);
-      if (combo) {
-        draftKeybinds[name] = combo;
-        input.value = combo;
-        els.keybindEditorMsg.textContent = "";
-      } else if (!["Control", "Alt", "Shift", "Meta"].includes(e.key)) {
-        els.keybindEditorMsg.textContent = "Include Alt, Ctrl, or Shift with a key (e.g. Alt+F7).";
-      }
+      startRecordingFor(name, input);
     });
 
+    const clearBtn = document.createElement("button");
+    clearBtn.type = "button";
+    clearBtn.className = "btn-clear-bind";
+    clearBtn.title = `Clear ${label} hotkey`;
+    clearBtn.textContent = "✕";
+    clearBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (activeRecorder && activeRecorder.name === name) {
+        stopActiveRecorder(false);
+      }
+      draftKeybinds[name] = "";
+      input.value = "Not set";
+      els.keybindEditorMsg.textContent = "";
+    });
+
+    wrap.appendChild(input);
+    wrap.appendChild(clearBtn);
     row.appendChild(span);
-    row.appendChild(input);
+    row.appendChild(wrap);
     els.keybindEditorRows.appendChild(row);
   }
 
@@ -201,29 +359,32 @@ async function openKeybindEditor() {
 }
 
 function closeKeybindEditor() {
+  stopActiveRecorder(false);
   els.keybindEditor.classList.add("hidden");
   els.hotkeysList.classList.remove("hidden");
   els.btnEditShortcuts.textContent = "Edit Keybinds";
 }
 
 async function saveKeybinds() {
+  stopActiveRecorder(false);
   els.keybindEditorMsg.textContent = "Saving…";
 
   try {
-    if (currentSettings.companionEnabled) {
-      await api.runtime.sendMessage({
-        type: "UPDATE_SETTINGS",
-        patch: { companionHotkeys: { ...draftKeybinds } }
-      });
-    }
+    await api.runtime.sendMessage({
+      type: "UPDATE_SETTINGS",
+      patch: {
+        customHotkeys: { ...draftKeybinds },
+        companionHotkeys: { ...draftKeybinds }
+      }
+    });
 
-    if (isFirefox && typeof api.commands.update === "function") {
+    // Also sync Firefox-compatible keyboard combos into Firefox's native commands API
+    if (isFirefox && typeof api.commands?.update === "function") {
       for (const [name, shortcut] of Object.entries(draftKeybinds)) {
-        try {
-          await api.commands.update({ name, shortcut });
-        } catch (_) {
-          els.keybindEditorMsg.textContent = `Firefox rejected "${shortcut}" for ${CMD_LABELS[name]}.`;
-          return;
+        if (shortcut && window.RawShuffleHotkeys?.isFirefoxCommandCompatible(shortcut)) {
+          try {
+            await api.commands.update({ name, shortcut });
+          } catch (_) {}
         }
       }
     }
@@ -293,7 +454,7 @@ async function refreshUI() {
 
   if (settings.companionEnabled) {
     if (companionConnected) {
-      els.companionStatus.textContent = "✓ Connected to Windows Background Hotkeys (Alt+F5–F8)";
+      els.companionStatus.textContent = "✓ Connected to Windows Background Hotkeys (Keyboard & Mouse)";
     } else {
       setStatusWithGuideLink(
         els.companionStatus,
@@ -490,6 +651,7 @@ els.btnEditShortcuts.addEventListener("click", () => {
 });
 
 els.btnCancelKeybinds.addEventListener("click", closeKeybindEditor);
+els.btnBrowserShortcuts?.addEventListener("click", () => api.tabs.create({ url: "chrome://extensions/shortcuts" }));
 els.btnSaveKeybinds.addEventListener("click", saveKeybinds);
 els.btnResetKeybinds.addEventListener("click", () => {
   draftKeybinds = { ...DEFAULT_HOTKEYS };
