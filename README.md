@@ -87,7 +87,7 @@ Show **Listening to YouTube** or **Listening to YouTube Music** on your Discord 
 Want Discord to behave like Spotify's native integration—keeping **🎮 Playing VALORANT** (or any game) pinned on your mini status bar while **both** your game and your live **Listening to YouTube** card (with live 25s **Listen Along** updates) appear on your full profile?
 
 - **Easiest (30-second drag & drop — BetterDiscord):** Drop [`ActivityPriority.plugin.js`](vencord-plugin/betterdiscord/ActivityPriority.plugin.js) into BetterDiscord's Plugins folder and toggle it ON (zero compiling required).
-- **Vencord / Equicord users:** Because Vencord's standard installer intentionally blocks custom `userplugins`, installing [`activityPriority/index.ts`](vencord-plugin/activityPriority/index.ts) requires a one-time Vencord source build (`pnpm build` + `pnpm inject`).
+- **Vencord / Equicord users:** Because Vencord's standard installer intentionally blocks custom `userplugins`, installing [`activityPriority/index.ts`](vencord-plugin/activityPriority/index.ts) requires a local source build—automated via [`Install-Vencord-ActivityPriority.ps1`](vencord-plugin/Install-Vencord-ActivityPriority.ps1) (supports both Vencord & Equicord).
 - Full beginner-friendly instructions for both clients are in **[`vencord-plugin/README.md`](vencord-plugin/README.md)**. Once enabled, turn **Games Take Priority** **OFF** in the RawShuffle popup while leaving **Show YouTube & YT Music on Discord** **ON**.
 
 *(On vanilla Discord without either plugin, keep **Games Take Priority** **ON**—turning it off without the plugin causes Discord's status bar to alternate between your game and YouTube whenever a song changes or refreshes.)*

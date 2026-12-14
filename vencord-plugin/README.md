@@ -9,7 +9,7 @@ You have **three ways** to handle this—pick whichever fits your setup:
 | :--- | :--- | :--- | :--- |
 | **1. Vanilla Discord *(Built-In, No Mods)*** | Most users (no modded client needed) | Game only while playing; YouTube resumes automatically when you exit | **0 sec** *(keep **Games Take Priority** ON)* |
 | **2. BetterDiscord *(Easiest Modded Option)*** | Anyone who wants **both** Game + YouTube without compiling anything | Mini status stays on **🎮 Game**; full profile shows **both** Game + **🎵 YouTube** | **~30 sec** *(drag & drop 1 file)* |
-| **3. Vencord / Equicord *(Source Build)*** | Users who already prefer Vencord or Equicord | Mini status stays on **🎮 Game**; full profile shows **both** Game + **🎵 YouTube** | **~5 min** *(one-time source build)* |
+| **3. Vencord / Equicord *(Source Build)*** | Users who already prefer Vencord or Equicord | Mini status stays on **🎮 Game**; full profile shows **both** Game + **🎵 YouTube** | **~2-3 min** *(automated PowerShell script)* |
 
 > **Important:** With **Option 2 (BetterDiscord)** or **Option 3 (Vencord/Equicord)** enabled, turn **Games Take Priority** **OFF** inside the RawShuffle popup (while keeping **Show YouTube & YT Music on Discord** **ON**). Without one of these plugins installed, leave **Games Take Priority** **ON**.
 
@@ -37,43 +37,25 @@ For security reasons, **Vencord's standard installer (`VencordInstaller.exe`) in
 
 If you already use Vencord and want to run `ActivityPriority`, you have to **clone Vencord's source code once**, place our plugin inside a new `src/userplugins/` folder, and inject that local build into Discord. *(If that sounds like too much hassle, use **Option 2: BetterDiscord** above—it takes 30 seconds and does the exact same thing!)*
 
-### Prerequisites (Windows)
-Open **PowerShell** and install **Git** and **Node.js LTS** if you don't already have them, then **close and reopen PowerShell**:
+### Automated 1-Script Setup (Recommended on Windows)
+Instead of typing every build command manually, use the bundled plain-text PowerShell script **[`Install-Vencord-ActivityPriority.ps1`](Install-Vencord-ActivityPriority.ps1)** (or double-click **[`Install-Vencord-ActivityPriority.bat`](Install-Vencord-ActivityPriority.bat)** if you cloned/unzipped the repo):
+
+- **What it does automatically:**
+  1. Checks for **Git**, **Node.js LTS**, and **pnpm** (and offers to install Git / Node.js via `winget` if missing).
+  2. Clones (or updates) **Vencord** or **Equicord** cleanly into `%LOCALAPPDATA%\RawShuffle-Vencord` *(zero admin rights needed)*.
+  3. Places [`activityPriority/index.ts`](activityPriority/index.ts) into `src\userplugins\activityPriority\index.ts` and verifies it.
+  4. Runs `pnpm install`, `pnpm build`, and opens Vencord's official interactive `pnpm inject` menu so you can pick **Install** (or **Reinstall / Repair**) for your Discord client.
+
+**Quick Run (Download & Execute Locally in PowerShell):**
 ```powershell
-winget install --id Git.Git -e --source winget
-winget install --id OpenJS.NodeJS.LTS -e --source winget
+Invoke-WebRequest -Uri "https://raw.githubusercontent.com/ZEKEyo/RawShuffle/main/vencord-plugin/Install-Vencord-ActivityPriority.ps1" -OutFile "$env:TEMP\Install-Vencord-ActivityPriority.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\Install-Vencord-ActivityPriority.ps1"
 ```
+*(Prefer to inspect it first? Open [`Install-Vencord-ActivityPriority.ps1`](Install-Vencord-ActivityPriority.ps1) right here on GitHub—every line is readable plain text. Re-run the script anytime to pull Vencord updates and rebuild automatically.)*
 
-### Step-by-Step Setup (Copy & Paste in PowerShell)
-
-#### 1. Clone Vencord & Install Dependencies
-```powershell
-Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force
-npm install -g pnpm
-git clone https://github.com/Vendicated/Vencord.git
-cd Vencord
-pnpm install --frozen-lockfile
-```
-*(Using **Equicord** instead? Clone `https://github.com/Equicord/Equicord.git` and `cd Equicord`—all remaining steps are identical.)*
-
-#### 2. Create the `userplugins` Folder & Download `ActivityPriority`
-The `src/userplugins` folder does not exist by default in a fresh Vencord clone—these two lines create it and download [`activityPriority/index.ts`](activityPriority/index.ts) right into the exact required path:
-```powershell
-New-Item -ItemType Directory -Force -Path "src\userplugins\activityPriority" | Out-Null
-Invoke-WebRequest -Uri "https://raw.githubusercontent.com/ZEKEyo/RawShuffle/main/vencord-plugin/activityPriority/index.ts" -OutFile "src\userplugins\activityPriority\index.ts"
-```
-
-#### 3. Build & Inject Your Custom Vencord Build
-From inside the `Vencord` folder:
-```powershell
-pnpm build
-pnpm inject
-```
-In the interactive menu that pops up, choose **Install** (or **Reinstall / Repair** if standard Vencord was already installed) and pick your Discord client (**Stable** / PTB / Canary).
-
-#### 4. Fully Restart Discord & Enable the Plugin
+#### After the Script Finishes
 1. Right-click the **Discord icon in the Windows system tray** (bottom-right taskbar arrow) → **Quit Discord**, then reopen Discord.
-2. Go to **Settings → Vencord → Plugins**, search for **ActivityPriority**, toggle it **ON**, and restart Discord if prompted.
+2. Go to **Settings → Vencord → Plugins** *(or Equicord → Plugins)*, search for **ActivityPriority**, toggle it **ON**, and restart Discord if prompted.
 3. Open the **RawShuffle** popup → **Discord Rich Presence** → keep **Show YouTube & YT Music on Discord** **ON**, and turn **Games Take Priority** **OFF**.
 
 ### Optional: Verify It's Working
@@ -83,11 +65,28 @@ __rsActivityPriorityDebug()
 ```
 You should see `hooked` listing 5 store hooks (`LocalActivityStore`, `SelfPresenceStore`, `PresenceStore`) and your running game locked at index `0` ahead of YouTube.
 
-### Updating Later
-Whenever Discord updates or you want the latest Vencord build, open PowerShell in your `Vencord` folder and run:
+<details>
+<summary><strong>Prefer to run the build commands manually? (Click to expand)</strong></summary>
+
+#### Prerequisites
+Install **Git** and **Node.js LTS** if needed, then close and reopen PowerShell:
 ```powershell
-git pull
+winget install --id Git.Git -e --source winget
+winget install --id OpenJS.NodeJS.LTS -e --source winget
+```
+
+#### Manual Build & Inject Steps
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force
+npm install -g pnpm
+git clone --depth 1 https://github.com/Vendicated/Vencord.git
+cd Vencord
+New-Item -ItemType Directory -Force -Path "src\userplugins\activityPriority" | Out-Null
+Invoke-WebRequest -Uri "https://raw.githubusercontent.com/ZEKEyo/RawShuffle/main/vencord-plugin/activityPriority/index.ts" -OutFile "src\userplugins\activityPriority\index.ts"
 pnpm install --frozen-lockfile
 pnpm build
 pnpm inject
 ```
+*(Using **Equicord** instead? Clone `https://github.com/Equicord/Equicord.git` and `cd Equicord`.)*
+
+</details>
