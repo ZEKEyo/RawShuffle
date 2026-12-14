@@ -44,7 +44,7 @@ Every GitHub Release automatically builds and attaches all **9 platform assets**
 - **True Unbiased Randomness:** Uses hardware Web Crypto CSPRNG (`crypto.getRandomValues`) with rejection sampling so every other track has an exact `1 / (N - 1)` probability, never repeating back-to-back.
 - **Smooth YouTube Music Experience:** Preserves your explicit **Song / Video** tab preference across skips (gracefully falling back to Song on audio-only tracks and returning to Video on the next video track), enforces clean `0:00` track starts, and avoids full page reloads so Safari autoplay stays unlocked.
 - **Instant Playlist Search (`🔍`):** Filter 100% of loaded songs locally by title, artist, channel, album, or `#number` (`↑`/`↓`/`Enter`/`Esc`) without triggering site shortcuts while typing.
-- **Desktop Discord Rich Presence (YouTube & YouTube Music):** Optional local Discord IPC integration via the Windows Companion showing **Listening to YouTube / YouTube Music** with live progress bar, corroborated artist/title parsing, a subtle `via RawShuffle` corner icon, a live-updating (25s) **Listen Along** button, strict **Music Only Mode** (hides podcasts, gaming clips & non-music videos even inside playlists), and **Games Take Priority** (plus an optional Vencord plugin for simultaneous game + music cards).
+- **Desktop Discord Rich Presence (YouTube & YouTube Music):** Optional local Discord IPC integration via the Windows Companion showing **Listening to YouTube / YouTube Music** with live progress bar, corroborated artist/title parsing, a subtle `via RawShuffle` corner icon, a live-updating (25s) **Listen Along** button, strict **Music Only Mode** (hides podcasts, gaming clips & non-music videos even inside playlists), and **Games Take Priority** (plus optional BetterDiscord & Vencord plugins for simultaneous game + music cards).
 - **Universal Keyboard & Mouse Hotkeys:** Click **Edit Keybinds** in the popup to record almost any combination of keyboard keys and mouse buttons (`Alt+Mouse4`, `Ctrl+Mouse5`, `MiddleClick`, `Mouse4+Mouse5`, `Numpad+`, `F1`–`F24`, single keys, or in-tab wheel chords), with an exclusive YouTube/Spotify target switch and an optional zero-hook Windows helper for unfocused/in-game use.
 - **Movable & Collapsible Bar + Live Controls (`⏮ ⏸ ⏭`):** Draggable (`⋮⋮`) and collapsible (`—`) floating bar on YouTube Music, Spotify Web, and mobile (optional floating mode on desktop YouTube), plus full Media Session & PiP Miniplayer support.
 - **Manual-Pick History:** Clicking any track manually inserts it into shuffle history so **Previous** and **Next** step cleanly through both random skips and manual picks.
@@ -83,14 +83,14 @@ Show **Listening to YouTube** or **Listening to YouTube Music** on your Discord 
 - **Smart Artist & Title Resolution:** Cross-checks YouTube Content ID attribution, YouTube Music metadata, Official Artist/Topic channels, and description credits (deduplicating repeated credits without altering band names like *Simon & Garfunkel* or *Lil Nas X*), and cleanly falls back to `YouTube` on ambiguous fan uploads.
 - **Games Take Priority (ON by default):** Automatically pauses YouTube presence while any game is running (read-only Windows APIs, zero `OpenProcess` calls), and restores it when you exit.
 
-### Bonus: Simultaneous Game + YouTube RPC (Optional Vencord Plugin)
+### Bonus: Simultaneous Game + YouTube RPC (BetterDiscord or Vencord)
 Want Discord to behave like Spotify's native integration—keeping **🎮 Playing VALORANT** (or any game) pinned on your mini status bar while **both** your game and your live **Listening to YouTube** card (with live 25s **Listen Along** updates) appear on your full profile?
 
-1. Install the bundled [`ActivityPriority` Vencord userplugin](vencord-plugin/README.md) (`vencord-plugin/activityPriority/index.ts`).
-2. Enable **ActivityPriority** in Discord **Settings → Vencord → Plugins**.
-3. Turn **Games Take Priority** **OFF** in the RawShuffle popup while leaving **Show YouTube & YT Music on Discord** **ON**.
+- **Easiest (30-second drag & drop — BetterDiscord):** Drop [`ActivityPriority.plugin.js`](vencord-plugin/betterdiscord/ActivityPriority.plugin.js) into BetterDiscord's Plugins folder and toggle it ON (zero compiling required).
+- **Vencord / Equicord users:** Because Vencord's standard installer intentionally blocks custom `userplugins`, installing [`activityPriority/index.ts`](vencord-plugin/activityPriority/index.ts) requires a one-time Vencord source build (`pnpm build` + `pnpm inject`).
+- Full beginner-friendly instructions for both clients are in **[`vencord-plugin/README.md`](vencord-plugin/README.md)**. Once enabled, turn **Games Take Priority** **OFF** in the RawShuffle popup while leaving **Show YouTube & YT Music on Discord** **ON**.
 
-*(Without the Vencord plugin, keep **Games Take Priority** **ON**—turning it off without Vencord causes Discord's status bar to alternate between your game and YouTube whenever a song changes or refreshes.)*
+*(On vanilla Discord without either plugin, keep **Games Take Priority** **ON**—turning it off without the plugin causes Discord's status bar to alternate between your game and YouTube whenever a song changes or refreshes.)*
 
 ---
 

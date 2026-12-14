@@ -22,7 +22,7 @@ Browser extensions live inside a strict security sandbox and cannot listen to yo
 ### Optional Discord Rich Presence (YouTube & YouTube Music)
 Turn on **Discord Rich Presence** inside the RawShuffle popup to display **Listening to YouTube** or **Listening to YouTube Music** on your Discord profile with live progress bar, a tucked-away `via RawShuffle` corner icon, a live-updating (25s) **Listen Along** button, strict **Music Only Mode** (hides podcasts, gaming clips, reactions & non-music videos even in playlists), and **Games Take Priority**. Runs 100% locally over Discord's official IPC pipe (`\\.\pipe\discord-ipc-*`) with zero Discord login—and works completely independently even if **Windows Background Hotkeys** is turned OFF.
 
-> **Vencord bonus:** Want your mini status bar pinned on **VALORANT** (or any game) while your full profile shows both your game and live YouTube Rich Presence simultaneously? See [`vencord-plugin/README.md`](../vencord-plugin/README.md) and turn **Games Take Priority** OFF.
+> **Simultaneous Game + Music bonus (BetterDiscord or Vencord):** Want your mini status bar pinned on **VALORANT** (or any game) while your full profile shows both your game and live YouTube Rich Presence simultaneously? See [`vencord-plugin/README.md`](../vencord-plugin/README.md) (30-second BetterDiscord drag-and-drop OR Vencord source build) and turn **Games Take Priority** OFF.
 
 ### Customizing Your Keyboard & Mouse Hotkeys
 Click **Edit Keybinds** inside the RawShuffle popup, click any action box, hold almost any combination of keyboard keys and/or mouse buttons, release, and click **Save**. Your shortcuts sync live to the Windows helper immediately with no restart required.
