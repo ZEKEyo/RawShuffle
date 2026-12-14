@@ -22,6 +22,7 @@ const els = {
   banner: document.getElementById("takeover-banner"),
   bannerTitle: document.getElementById("takeover-title"),
   bannerMeta: document.getElementById("takeover-meta"),
+  btnGrantYtPerm: document.getElementById("btn-grant-yt-perm"),
   btnToggle: document.getElementById("btn-shuffle-toggle"),
   btnPrev: document.getElementById("btn-prev"),
   btnPause: document.getElementById("btn-pause"),
@@ -53,7 +54,21 @@ const els = {
   btnResetKeybinds: document.getElementById("btn-reset-keybinds"),
   btnCancelKeybinds: document.getElementById("btn-cancel-keybinds"),
   btnSaveKeybinds: document.getElementById("btn-save-keybinds"),
-  btnBrowserShortcuts: document.getElementById("btn-browser-shortcuts")
+  btnBrowserShortcuts: document.getElementById("btn-browser-shortcuts"),
+  cardDiscord: document.getElementById("card-discord"),
+  optDiscordRpc: document.getElementById("opt-discord-rpc"),
+  discordSubControls: document.getElementById("discord-sub-controls"),
+  optDiscordMusicOnly: document.getElementById("opt-discord-music-only"),
+  optDiscordGamePriority: document.getElementById("opt-discord-game-priority"),
+  optDiscordListenAlong: document.getElementById("opt-discord-listen-along"),
+  btnDiscordAppIds: document.getElementById("btn-discord-app-ids"),
+  discordAppIdEditor: document.getElementById("discord-appid-editor"),
+  inputDiscordYtId: document.getElementById("input-discord-yt-id"),
+  inputDiscordYtmId: document.getElementById("input-discord-ytm-id"),
+  btnCancelDiscordIds: document.getElementById("btn-cancel-discord-ids"),
+  btnSaveDiscordIds: document.getElementById("btn-save-discord-ids"),
+  discordIdMsg: document.getElementById("discord-id-msg"),
+  discordStatus: document.getElementById("discord-status")
 };
 
 let currentSettings = {};
@@ -64,14 +79,14 @@ function fmt(n) {
   return typeof n === "number" ? n.toLocaleString() : String(n);
 }
 
-function setStatusWithGuideLink(el, prefixText) {
+function setStatusWithGuideLink(el, prefixText, anchor = "#windows-hotkeys", linkLabel = "see setup guide here") {
   el.textContent = "";
   el.appendChild(document.createTextNode(prefixText));
   const link = document.createElement("a");
-  link.href = "../onboarding/welcome.html#windows-hotkeys";
+  link.href = `../onboarding/welcome.html${anchor}`;
   link.target = "_blank";
   link.className = "inline-link";
-  link.textContent = "see setup guide here";
+  link.textContent = linkLabel;
   el.appendChild(link);
 }
 
@@ -397,7 +412,7 @@ async function saveKeybinds() {
 }
 
 async function refreshUI() {
-  const [{ settings, spotifyPermissionGranted, lavaPoolSize, companionConnected }, pageStatus] =
+  const [{ settings, spotifyPermissionGranted, youtubePermissionGranted, lavaPoolSize, companionConnected, discordRpcStatus }, pageStatus] =
     await Promise.all([
       api.runtime.sendMessage({ type: "GET_SETTINGS" }),
       api.runtime.sendMessage({ type: "GET_ACTIVE_STATUS" })
@@ -406,6 +421,10 @@ async function refreshUI() {
   currentSettings = settings;
   currentCompanionConnected = Boolean(companionConnected);
   const spActive = Boolean(settings.spotifyEnabled && spotifyPermissionGranted);
+  const ytPermGranted = youtubePermissionGranted !== false;
+  if (els.btnGrantYtPerm) {
+    els.btnGrantYtPerm.classList.toggle("hidden", ytPermGranted);
+  }
   els.optSpotify.checked = spActive;
   els.optYtFloating.checked = Boolean(settings.ytBarFloating);
   els.optAutoDisableYt.checked = settings.autoDisableYtShuffle !== false;
@@ -481,7 +500,11 @@ async function refreshUI() {
 
   const platformName = pageStatus?.platform === "spotify" ? "Spotify Web" : "YouTube";
 
-  if (!pageStatus?.hasMediaTab) {
+  if (!ytPermGranted) {
+    els.banner.className = "banner banner-idle";
+    els.bannerTitle.textContent = "Grant YouTube site permission once";
+    els.bannerMeta.textContent = "Click below so RawShuffle stays active automatically on every refresh.";
+  } else if (!pageStatus?.hasMediaTab) {
     els.banner.className = "banner banner-idle";
     els.bannerTitle.textContent = spActive
       ? "No YouTube or Spotify tab open"
@@ -518,6 +541,59 @@ async function refreshUI() {
   }
 
   await renderHotkeys();
+
+  // Discord Rich Presence section (desktop only)
+  if (isMobileBrowser || !api.commands) {
+    els.cardDiscord?.classList.add("hidden");
+  } else {
+    els.cardDiscord?.classList.remove("hidden");
+    const rpcOn = Boolean(settings.discordRpcEnabled);
+    els.optDiscordRpc.checked = rpcOn;
+    els.optDiscordMusicOnly.checked = settings.discordMusicOnly !== false;
+    els.optDiscordGamePriority.checked = settings.discordGamePriority !== false;
+    els.optDiscordListenAlong.checked = settings.discordListenAlong !== false;
+    els.discordSubControls.classList.toggle("hidden", !rpcOn);
+
+    if (rpcOn) {
+      if (!companionConnected) {
+        setStatusWithGuideLink(
+          els.discordStatus,
+          "Companion not connected — ",
+          "#discord-rpc",
+          "install Windows Companion"
+        );
+      } else if (discordRpcStatus?.needsAppId) {
+        setStatusWithGuideLink(
+          els.discordStatus,
+          "Click App IDs above to add your Discord App ID(s) — ",
+          "#discord-rpc",
+          "30-sec guide"
+        );
+      } else if (discordRpcStatus?.pausedForGame) {
+        els.discordStatus.textContent = `✓ Paused for game (${discordRpcStatus.pausedForGame}) — game takes priority`;
+      } else if (discordRpcStatus?.showing && discordRpcStatus?.title) {
+        const plat = discordRpcStatus.platform === "ytmusic" ? "YouTube Music" : "YouTube";
+        const artistSuffix =
+          discordRpcStatus.artist && discordRpcStatus.artist !== plat
+            ? ` — ${discordRpcStatus.artist}`
+            : "";
+        els.discordStatus.textContent = `✓ ${plat}: ${discordRpcStatus.title}${artistSuffix}`;
+      } else if (discordRpcStatus?.filteredReason) {
+        els.discordStatus.textContent = `✓ Music Only active — ${discordRpcStatus.filteredReason}`;
+      } else if (discordRpcStatus?.error) {
+        els.discordStatus.textContent = `Discord: ${discordRpcStatus.error}`;
+      } else {
+        els.discordStatus.textContent = "✓ Ready — play a song on YouTube or YT Music to show on Discord";
+      }
+    } else {
+      setStatusWithGuideLink(
+        els.discordStatus,
+        "Optional (desktop YouTube & YT Music; Spotify uses Discord's built-in link) — ",
+        "#discord-rpc",
+        "setup guide"
+      );
+    }
+  }
 }
 
 els.btnToggle.addEventListener("click", async () => {
@@ -660,6 +736,97 @@ els.btnResetKeybinds.addEventListener("click", () => {
     if (name && draftKeybinds[name]) inp.value = draftKeybinds[name];
   });
   els.keybindEditorMsg.textContent = "Defaults loaded — click Save to apply.";
+});
+
+
+els.optDiscordRpc?.addEventListener("change", async () => {
+  if (els.optDiscordRpc.checked) {
+    const granted = await api.permissions.request({ permissions: ["nativeMessaging"] }).catch(() => false);
+    if (!granted) {
+      els.optDiscordRpc.checked = false;
+      return;
+    }
+  }
+  await api.runtime.sendMessage({
+    type: "UPDATE_SETTINGS",
+    patch: { discordRpcEnabled: els.optDiscordRpc.checked }
+  });
+  await refreshUI();
+});
+
+els.optDiscordMusicOnly?.addEventListener("change", async () => {
+  await api.runtime.sendMessage({
+    type: "UPDATE_SETTINGS",
+    patch: { discordMusicOnly: els.optDiscordMusicOnly.checked }
+  });
+  await refreshUI();
+});
+
+els.optDiscordGamePriority?.addEventListener("change", async () => {
+  await api.runtime.sendMessage({
+    type: "UPDATE_SETTINGS",
+    patch: { discordGamePriority: els.optDiscordGamePriority.checked }
+  });
+  await refreshUI();
+});
+
+els.optDiscordListenAlong?.addEventListener("change", async () => {
+  await api.runtime.sendMessage({
+    type: "UPDATE_SETTINGS",
+    patch: { discordListenAlong: els.optDiscordListenAlong.checked }
+  });
+  await refreshUI();
+});
+
+els.btnDiscordAppIds?.addEventListener("click", () => {
+  const isHidden = els.discordAppIdEditor.classList.contains("hidden");
+  if (isHidden) {
+    els.inputDiscordYtId.value = currentSettings.discordYtAppId || "";
+    els.inputDiscordYtmId.value = currentSettings.discordYtmAppId || "";
+    els.discordIdMsg.textContent = "";
+    els.discordAppIdEditor.classList.remove("hidden");
+    els.btnDiscordAppIds.textContent = "Close";
+  } else {
+    els.discordAppIdEditor.classList.add("hidden");
+    els.btnDiscordAppIds.textContent = "Custom IDs";
+  }
+});
+
+els.btnCancelDiscordIds?.addEventListener("click", () => {
+  els.discordAppIdEditor.classList.add("hidden");
+  els.btnDiscordAppIds.textContent = "Custom IDs";
+});
+
+els.btnSaveDiscordIds?.addEventListener("click", async () => {
+  const ytId = (els.inputDiscordYtId.value || "").trim();
+  const ytmId = (els.inputDiscordYtmId.value || "").trim();
+  const validOrEmpty = (v) => !v || /^\d{16,22}$/.test(v);
+  if (!validOrEmpty(ytId) || !validOrEmpty(ytmId)) {
+    els.discordIdMsg.textContent = "App IDs should be 16–22 digit numbers from Discord Developer Portal.";
+    return;
+  }
+  await api.runtime.sendMessage({
+    type: "UPDATE_SETTINGS",
+    patch: { discordYtAppId: ytId, discordYtmAppId: ytmId }
+  });
+  els.discordAppIdEditor.classList.add("hidden");
+  els.btnDiscordAppIds.textContent = "Custom IDs";
+  await refreshUI();
+});
+
+els.btnGrantYtPerm?.addEventListener("click", async () => {
+  const granted = await api.permissions
+    .request({
+      origins: [
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*",
+        "https://music.youtube.com/*"
+      ]
+    })
+    .catch(() => false);
+  if (granted) {
+    await refreshUI();
+  }
 });
 
 refreshUI();

@@ -1,4 +1,4 @@
-# RawShuffle — Windows Background Hotkeys Helper
+# RawShuffle — Windows Companion (Background Hotkeys + Discord Rich Presence)
 
 Want to press **almost any combination of keyboard keys and mouse buttons** (like **`Alt+F5`–`F8`**, **`Alt+Mouse4`**, **`Ctrl+Mouse5`**, **`MiddleClick`**, **`Mouse4+Mouse5`**, **`Shift+RightClick`**, **`Numpad+`**, or **`F9`**) to control YouTube, YouTube Music, or Spotify Web even when your browser is minimized or you're playing a full-screen game? This tiny optional helper makes that work on **Chrome, Edge, Brave, and Firefox**.
 
@@ -19,6 +19,11 @@ Browser extensions live inside a strict security sandbox and cannot listen to yo
 2. **Double-click `Install-Windows-Hotkeys.bat`** and follow the quick prompt. *(No Administrator password required.)* It automatically registers Chrome, Edge, Brave, and Firefox and copies itself cleanly into `%LOCALAPPDATA%\RawShuffle-Hotkeys`, so you can safely delete the unzipped Downloads folder afterward.
 3. Open your browser, click the **RawShuffle** toolbar icon, and flip **Windows Background Hotkeys** **ON**.
 
+### Optional Discord Rich Presence (YouTube & YouTube Music)
+Turn on **Discord Rich Presence** inside the RawShuffle popup to display **Listening to YouTube** or **Listening to YouTube Music** on your Discord profile with live progress bar, a tucked-away `via RawShuffle` corner icon, a live-updating (25s) **Listen Along** button, strict **Music Only Mode** (hides podcasts, gaming clips, reactions & non-music videos even in playlists), and **Games Take Priority**. Runs 100% locally over Discord's official IPC pipe (`\\.\pipe\discord-ipc-*`) with zero Discord login—and works completely independently even if **Windows Background Hotkeys** is turned OFF.
+
+> **Vencord bonus:** Want your mini status bar pinned on **VALORANT** (or any game) while your full profile shows both your game and live YouTube Rich Presence simultaneously? See [`vencord-plugin/README.md`](../vencord-plugin/README.md) and turn **Games Take Priority** OFF.
+
 ### Customizing Your Keyboard & Mouse Hotkeys
 Click **Edit Keybinds** inside the RawShuffle popup, click any action box, hold almost any combination of keyboard keys and/or mouse buttons, release, and click **Save**. Your shortcuts sync live to the Windows helper immediately with no restart required.
 
@@ -29,7 +34,7 @@ Click **Edit Keybinds** inside the RawShuffle popup, click any action box, hold 
 ---
 
 ## Security & How It Works (For Advanced & Privacy-Conscious Users)
-You should never run a `.bat` or `.py` file without knowing exactly what it does. Every file in this folder is plain text and easy to inspect in Notepad:
+You should never run a `.bat` or `.py` file without knowing exactly what it does. In full transparency, RawShuffle and this optional helper are **vibecoded, AI-assisted open-source software built with Google Gemini 4 Neon**, so every file in this folder is intentionally kept as clean, dependency-free plain text that is easy to inspect in Notepad:
 
 - **What `Install-Windows-Hotkeys.bat` & `install_windows.ps1` do:**
   - Checks whether Python 3 is installed on your PC.
@@ -40,9 +45,9 @@ You should never run a `.bat` or `.py` file without knowing exactly what it does
   - `rawshuffle_companion.py` uses **zero low-level keyboard/mouse hooks** (`WH_KEYBOARD_LL` / `WH_MOUSE_LL`).
   - Standard keyboard combos use Windows' built-in `user32.RegisterHotKey()`. Mouse buttons, keyboard+mouse combos, single keys, and multi-key chords use targeted `GetAsyncKeyState()` checks **strictly for the exact configured keys in `config.json`** — it never logs typing, passwords, or unconfigured keys, and adds zero mouse input latency in games.
 - **Zero internet access & zero third-party packages:**
-  - Uses only Python's built-in standard library (`ctypes`, `json`, `struct`, `threading`, `time`).
+  - Uses only Python's built-in standard library (`ctypes`, `json`, `os`, `re`, `struct`, `threading`, `time`, `urllib.parse`, `uuid`) and launches in Python isolated mode (`-I`).
   - Makes **zero** network requests and collects zero telemetry. It communicates exclusively with your browser over a local `stdio` pipe.
 - **No always-on background service:**
-  - Nothing is added to Windows Startup. Your browser starts the helper automatically only when the **Windows Background Hotkeys** toggle is ON, and Windows closes it immediately when you close your browser or turn the toggle OFF.
+  - Nothing is added to Windows Startup. Your browser starts the helper automatically only when **Windows Background Hotkeys** or **Discord Rich Presence** is ON, and Windows closes it immediately when you close your browser or turn both toggles OFF.
 - **Clean 1-click uninstall:**
   - Double-click `Uninstall-Windows-Hotkeys.bat` (inside `%LOCALAPPDATA%\RawShuffle-Hotkeys`) to delete both the `HKCU` registry entries and the entire installed folder automatically.

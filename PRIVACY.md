@@ -32,8 +32,8 @@ RawShuffle uses your browser's own active session solely to fetch additional pag
 - **`storage`:** Saves your local settings on your device.
 - **`tabs`:** Identifies open YouTube, YouTube Music, or Spotify Web tabs so the popup and custom keyboard/mouse hotkeys control the active media tab.
 - **`scripting`:** Dynamically registers optional Spotify Web scripts on `open.spotify.com` only after you explicitly turn on **Spotify Web** and grant site permission.
-- **`nativeMessaging` (Optional):** Requested only if you enable the optional local Windows Background Hotkeys helper. The helper uses zero low-level OS input hooks (`RegisterHotKey` + targeted `GetAsyncKeyState` strictly for your 4 configured bindings) and communicates exclusively over a local `stdio` pipe on your PC with zero internet access.
-- **Host Permissions (`youtube.com`, `m.youtube.com`, `music.youtube.com`, `csprng.xyz`, and optional `open.spotify.com`):** Restricted strictly to the streaming websites you use with RawShuffle and the optional entropy endpoint described below.
+- **`nativeMessaging` (Optional):** Requested only if you enable the optional local Windows Companion (Background Hotkeys and/or Discord Rich Presence). The helper uses zero low-level OS input hooks (`RegisterHotKey` + targeted `GetAsyncKeyState` strictly for your 4 configured bindings) and communicates exclusively over a local `stdio` pipe on your PC (and locally with your desktop Discord client via `\\.\pipe\discord-ipc-*` if Discord Rich Presence is enabled) with zero internet access and zero Discord account login. When Discord Rich Presence is enabled on regular `youtube.com`, the browser extension may perform anonymous, cookie-free (`credentials: "omit"`) lookups against `www.youtube.com` and `music.youtube.com` solely to verify whether a video is music and confirm accurate artist/title credits.
+- **Host Permissions (`youtube.com`, `m.youtube.com`, `music.youtube.com`, `csprng.xyz`, and optional `open.spotify.com` — never wildcard `https://*/*`):** Restricted strictly to the streaming websites you use with RawShuffle and the optional entropy endpoint described below.
 
 ---
 

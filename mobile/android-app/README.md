@@ -1,13 +1,12 @@
 # RawShuffle Android App (`RawShuffle-Android.apk`)
 
-Standalone Android app for **YouTube**, **YouTube Music**, and **Spotify Web** (Android 8.0 / API 26+)—no sideloading tools, no 7-day re-signing, and no root required.
+Standalone Android app for **YouTube** and **YouTube Music** (Android 8.0 / API 26+)—no sideloading tools, no 7-day re-signing, and no root required.
 
 ## Features
-- **YouTube, YT Music & Spotify Tabs:** Switch cleanly between `m.youtube.com`, `music.youtube.com`, and `open.spotify.com` with `RawShuffle.user.js` injected at `document-start` via AndroidX WebKit (`WebViewCompat.addDocumentStartJavaScript`).
-- **Widevine DRM Support for Spotify Web:** Automatically grants `RESOURCE_PROTECTED_MEDIA_ID` on `open.spotify.com` so full Spotify tracks play directly inside the app.
+- **YouTube & YT Music Tabs (with Tab Memory):** Switch cleanly between `m.youtube.com` and `music.youtube.com` with `RawShuffle.user.js` injected at `document-start` via AndroidX WebKit (`WebViewCompat.addDocumentStartJavaScript`), remembering your active playlist on each tab (tap the active tab again to return to its home/playlists screen).
 - **Background Playback & Media Controls:** Overrides WebView visibility pausing (`BackgroundWebView`) and runs a foreground `MediaPlaybackService` with `MediaSessionCompat` for Lock Screen, Notification Shade, Bluetooth, and Android Auto **Previous / Play-Pause / Next** controls.
 - **Native Picture-in-Picture (PiP):** Tap the top-bar Miniplayer icon (or enable **Auto-Miniplayer on Home** in the gear menu) for floating YouTube / YT Music video playback.
-- **In-App Sign-In & Link Guard:** Keeps Google/Spotify OAuth popups in-app and blocks redirects out to external apps.
+- **In-App Sign-In & Link Guard:** Keeps Google OAuth popups in-app and blocks redirects out to external apps.
 
 ## Installing on Android
 1. Download **`RawShuffle-Android.apk`** from the [Releases page](https://github.com/ZEKEyo/RawShuffle/releases/latest) (or auto-update via **[Obtainium](https://github.com/ImranR98/Obtainium)**).

@@ -123,6 +123,24 @@
       <p class="tip">Wheel combos (<kbd>Alt+WheelUp</kbd>/<kbd>Down</kbd>) work inside browser tabs; all keyboard keys, mouse buttons, and keyboard+mouse chords work globally on Windows.</p>
     </div>
 
+    <div class="step" id="discord-rpc">
+      <h2>4. Optional: Discord Rich Presence (YouTube &amp; YouTube Music)</h2>
+      <p>Show <strong>Listening to YouTube</strong> or <strong>Listening to YouTube Music</strong> on your Discord profile with live song progress, a subtle <em>via RawShuffle</em> corner badge, and a timestamped <strong>Listen Along</strong> button—without touching Spotify (Discord already handles Spotify natively).</p>
+      <ul>
+        <li><strong>Strict Music Only Mode (ON by default):</strong> Automatically hides podcasts, gaming clips/montages, reactions, reviews, tutorials, vlogs, and YouTube Shorts—even inside shuffled playlists or when a video uses background music.</li>
+        <li><strong>Games Take Priority (ON by default):</strong> Automatically pauses YouTube / YouTube Music presence whenever a video game is open (fullscreen, borderless, or minimized) using read-only Windows APIs (zero game process access), and restores it the moment you close the game.</li>
+        <li><strong>Independent of Hotkeys:</strong> Uses the same local Windows Companion over <code>\.\pipe\discord-ipc-*</code> with zero Discord account login. If you leave <strong>Windows Background Hotkeys</strong> OFF, no hotkeys or key checks run at all.</li>
+      </ul>
+      <h3>Quick Setup (Zero Config)</h3>
+      <ol>
+        <li>Install the Windows Companion from <a href="https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip" target="_blank" rel="noopener noreferrer"><code>rawshuffle-windows-companion.zip</code></a> (skip if you already installed it for Hotkeys).</li>
+        <li>Open the <strong>RawShuffle</strong> popup and flip <strong>Show YouTube &amp; YT Music on Discord</strong> ON — it connects automatically to your local Discord desktop app with zero Discord login. <em>(Optional: click <strong>Custom IDs</strong> if you ever want to use your own Discord Developer Portal Application IDs.)</em></li>
+      </ol>
+      <p class="tip">Note: Discord displays the clickable <strong>Listen Along</strong> button to friends viewing your profile (refreshing every 25 seconds so friends jump right to your live timestamp); Discord hides buttons on your own local preview.</p>
+      <h3>Bonus: Show Both Games &amp; YouTube Simultaneously (Optional Vencord Plugin)</h3>
+      <p>If you use <strong>Vencord</strong> and want your mini status bar permanently pinned on your game (e.g. <strong>VALORANT</strong>) while your full profile displays <em>both</em> your game and your live YouTube track with 25-second Listen Along updates, install the optional <a href="https://github.com/ZEKEyo/RawShuffle/tree/main/vencord-plugin" target="_blank" rel="noopener noreferrer"><code>ActivityPriority</code> Vencord plugin</a> and turn <strong>Games Take Priority</strong> OFF in the RawShuffle popup.</p>
+    </div>
+
     <div class="step safe-box">
       <h2>Security &amp; How the Windows Hotkeys Helper Works</h2>
       <ul>
@@ -157,7 +175,7 @@
           </tr>
           <tr>
             <td><strong>Android Standalone App</strong> (<code>RawShuffle-Android.apk</code>)</td>
-            <td>✓ YouTube, YT Music &amp; Spotify (Widevine DRM)</td>
+            <td>✓ YouTube &amp; YouTube Music</td>
           </tr>
           <tr>
             <td><strong>iOS</strong> (Safari Userscript, LiveContainer App &amp; native <code>.dylib</code> tweaks)</td>
@@ -192,7 +210,7 @@
     </div>
 
     <p class="tip" style="text-align:center; margin-top:24px;">
-      RawShuffle v1.4.2 · <a href="https://github.com/ZEKEyo/RawShuffle" target="_blank" rel="noopener noreferrer" style="color:#38bdf8; text-decoration:none;">View Source &amp; Releases on GitHub</a>
+      RawShuffle v1.6.6 · <a href="https://github.com/ZEKEyo/RawShuffle" target="_blank" rel="noopener noreferrer" style="color:#38bdf8; text-decoration:none;">View Source &amp; Releases on GitHub</a>
     </p>
   </div>
 </body>

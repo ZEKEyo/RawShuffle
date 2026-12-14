@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "RawShuffle \u2014 True Random Playlist Shuffle",
   "short_name": "RawShuffle",
-  "version": "1.4.2",
-  "description": "True unbiased random shuffle for YouTube & Spotify Web playlists of any size. Desktop & mobile indexing, search, and hotkeys.",
+  "version": "1.6.6",
+  "description": "True unbiased random shuffle for YouTube & Spotify Web playlists of any size, with search, custom hotkeys, and Discord RPC.",
   "permissions": [
     "storage",
     "tabs",
@@ -19,7 +19,7 @@
     "https://csprng.xyz/*"
   ],
   "optional_host_permissions": [
-    "https://*/*"
+    "https://open.spotify.com/*"
   ],
   "background": {
     "service_worker": "background.js",

@@ -79,7 +79,7 @@
   function makeSpMediaWrapper(action) {
     return function rawshuffleSpotifyMediaWrapper(details) {
       if (spRawshuffleActive) {
-        window.postMessage({ _fromBridge: true, type: "RAWSHUFFLE_SP_MEDIA_SESSION_ACTION", action }, "*");
+        window.postMessage({ _fromBridge: true, type: "RAWSHUFFLE_SP_MEDIA_SESSION_ACTION", action }, window.location.origin);
         return;
       }
       const nativeFn = spNativeMediaHandlers[action];
@@ -142,7 +142,7 @@
           e.stopImmediatePropagation();
           window.postMessage(
             { _fromBridge: true, type: "RAWSHUFFLE_SP_MEDIA_SESSION_ACTION", action: "nexttrack" },
-            "*"
+            window.location.origin
           );
         } else if (isPrev) {
           e.preventDefault();
@@ -150,7 +150,7 @@
           e.stopImmediatePropagation();
           window.postMessage(
             { _fromBridge: true, type: "RAWSHUFFLE_SP_MEDIA_SESSION_ACTION", action: "previoustrack" },
-            "*"
+            window.location.origin
           );
         }
       };
@@ -274,7 +274,7 @@
         artist: next.artist,
         album: next.album
       },
-      "*"
+      window.location.origin
     );
   }
 
@@ -353,7 +353,7 @@
         knownOps: Object.keys(session.opTemplates),
         playlistOps
       },
-      "*"
+      window.location.origin
     );
   }
 
@@ -1042,7 +1042,7 @@
     const reportProgress = (count, total) => {
       window.postMessage(
         { _fromBridge: true, type: "RAWSHUFFLE_SP_INDEX_PROGRESS", reqId, count, total },
-        "*"
+        window.location.origin
       );
     };
 
@@ -1366,7 +1366,7 @@
   }
 
   window.addEventListener("message", async (event) => {
-    if (event.source !== window) return;
+    if (event.source !== window || event.origin !== window.location.origin) return;
     const msg = event.data;
     if (!msg || typeof msg.type !== "string" || msg._fromBridge) return;
 
@@ -1386,7 +1386,7 @@
       const res = await fetchFullCollection(msg.kind, msg.id, msg.reqId);
       window.postMessage(
         { _fromBridge: true, type: "RAWSHUFFLE_SP_FETCH_PLAYLIST_RESULT", reqId: msg.reqId, ...res },
-        "*"
+        window.location.origin
       );
       return;
     }
@@ -1395,7 +1395,7 @@
       const res = await playTrackViaApi(msg);
       window.postMessage(
         { _fromBridge: true, type: "RAWSHUFFLE_SP_PLAY_TRACK_RESULT", reqId: msg.reqId, ...res },
-        "*"
+        window.location.origin
       );
       return;
     }
@@ -1404,7 +1404,7 @@
       const res = await disableShuffleViaApi();
       window.postMessage(
         { _fromBridge: true, type: "RAWSHUFFLE_SP_DISABLE_SHUFFLE_RESULT", reqId: msg.reqId, ...res },
-        "*"
+        window.location.origin
       );
     }
   });

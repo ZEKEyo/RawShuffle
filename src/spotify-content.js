@@ -72,7 +72,7 @@
         resolve(data);
       });
 
-      window.postMessage({ type, reqId, ...payload }, "*");
+      window.postMessage({ type, reqId, ...payload }, window.location.origin);
     });
   }
 
@@ -90,7 +90,7 @@
   }
 
   window.addEventListener("message", (event) => {
-    if (event.source !== window) return;
+    if (event.source !== window || event.origin !== window.location.origin) return;
     const msg = event.data;
     if (!msg || typeof msg.type !== "string" || !msg._fromBridge) return;
 
@@ -1314,7 +1314,7 @@
         type: "RAWSHUFFLE_SP_MEDIA_SESSION_STATE",
         active: Boolean(settings.enabled && settings.spotifyEnabled && col)
       },
-      "*"
+      window.location.origin
     );
     let bar = document.getElementById("rawshuffle-bar");
 
@@ -1774,19 +1774,50 @@
     }
   });
 
+  if (api.storage?.onChanged) {
+    api.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== "local" || !changes) return;
+      let changed = false;
+      for (const [k, v] of Object.entries(changes)) {
+        if (v && "newValue" in v) {
+          settings[k] = v.newValue;
+          changed = true;
+        }
+      }
+      if (changed) {
+        syncSpotifyCustomHotkeys();
+        if (settings.enabled && settings.spotifyEnabled) {
+          killSpotifyNativeShuffle();
+          const col = parseCollectionFromUrl();
+          if (col && !playlistTracks.length) indexFullCollection(col, false);
+        }
+        renderUI();
+      }
+    });
+  }
+
   async function init() {
     try {
-      const res = await api.runtime.sendMessage({ type: "GET_SETTINGS" });
-      if (res?.settings) {
-        settings = { ...settings, ...res.settings };
+      const localAll = await api.storage.local.get(null);
+      if (localAll && typeof localAll === "object") {
+        settings = { ...settings, ...localAll };
       }
-      if (typeof res?.companionConnected === "boolean") {
-        companionConnected = res.companionConnected;
+    } catch (_) {}
+    try {
+      const msgRes = await Promise.race([
+        api.runtime.sendMessage({ type: "GET_SETTINGS" }).catch(() => null),
+        new Promise((resolve) => setTimeout(() => resolve(null), 1500))
+      ]);
+      if (msgRes?.settings) {
+        settings = { ...settings, ...msgRes.settings };
+      }
+      if (typeof msgRes?.companionConnected === "boolean") {
+        companionConnected = msgRes.companionConnected;
       }
     } catch (_) {}
     syncSpotifyCustomHotkeys();
 
-    window.postMessage({ type: "RAWSHUFFLE_SP_PING" }, "*");
+    window.postMessage({ type: "RAWSHUFFLE_SP_PING" }, window.location.origin);
     await handleUrlChange();
 
     setInterval(() => {

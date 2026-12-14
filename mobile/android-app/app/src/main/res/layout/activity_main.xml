@@ -24,8 +24,8 @@
 
             <ImageButton
                 android:id="@+id/btnBack"
-                android:layout_width="30dp"
-                android:layout_height="32dp"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/cd_back"
                 android:padding="5dp"
@@ -33,8 +33,8 @@
 
             <ImageButton
                 android:id="@+id/btnForward"
-                android:layout_width="30dp"
-                android:layout_height="32dp"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/cd_forward"
                 android:padding="5dp"
@@ -54,11 +54,11 @@
                     android:layout_height="match_parent"
                     android:background="@drawable/bg_segment_selected"
                     android:gravity="center"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
                     android:text="@string/site_youtube"
                     android:textColor="@color/rs_accent"
-                    android:textSize="11.5sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -66,23 +66,11 @@
                     android:layout_width="wrap_content"
                     android:layout_height="match_parent"
                     android:gravity="center"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
                     android:text="@string/site_yt_music"
                     android:textColor="@color/rs_text_muted"
-                    android:textSize="11.5sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tabSpotify"
-                    android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:gravity="center"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
-                    android:text="@string/site_spotify"
-                    android:textColor="@color/rs_text_muted"
-                    android:textSize="11.5sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -93,8 +81,8 @@
 
             <ImageButton
                 android:id="@+id/btnPip"
-                android:layout_width="30dp"
-                android:layout_height="32dp"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/cd_pip"
                 android:padding="6dp"
@@ -102,16 +90,16 @@
 
             <ImageButton
                 android:id="@+id/btnSearch"
-                android:layout_width="30dp"
-                android:layout_height="32dp"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/cd_search"
                 android:padding="6dp"
                 android:src="@drawable/ic_search" />
 
             <FrameLayout
-                android:layout_width="30dp"
-                android:layout_height="32dp">
+                android:layout_width="34dp"
+                android:layout_height="34dp">
 
                 <ImageButton
                     android:id="@+id/btnMenu"

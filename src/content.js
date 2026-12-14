@@ -1,4 +1,7 @@
 (() => {
+  if (window.__rawshuffleContentReady) return;
+  window.__rawshuffleContentReady = true;
+
   const api = typeof browser !== "undefined" ? browser : chrome;
 
   const SESSION_KEY_PREFIX = "rawshuffle_state_v9_";
@@ -17,7 +20,8 @@
     reduceRepeats: false,
     lavaRandEnabled: false,
     ytBarFloating: false,
-    customHotkeys: null
+    customHotkeys: null,
+    discordRpcEnabled: false
   };
   let companionConnected = false;
   let customHotkeyListener = null;
@@ -85,7 +89,7 @@
       }, timeoutMs);
 
       function onMsg(event) {
-        if (event.source !== window) return;
+        if (event.source !== window || event.origin !== window.location.origin) return;
         const d = event.data;
         if (!d || d.type !== "RAWSHUFFLE_YTCFG_DATA" || d.requestId !== requestId) return;
         if (done) return;
@@ -102,7 +106,7 @@
 
   function syncMediaSessionState() {
     const active = Boolean(settings.enabled && getPlaylistIdFromUrl());
-    window.postMessage({ type: "RAWSHUFFLE_MEDIA_SESSION_STATE", active }, "*");
+    window.postMessage({ type: "RAWSHUFFLE_MEDIA_SESSION_STATE", active }, window.location.origin);
     syncNativeNowPlaying();
   }
 
@@ -113,7 +117,7 @@
       if (!iosHandler && !androidBridge) return;
       const curIdx = getCurrentTrackIndex();
       const track = curIdx >= 0 ? playlistTracks[curIdx] : null;
-      const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      const video = getMainVideoElement();
       const title = track?.title || document.title.replace(/\s*-\s*YouTube(\s+Music)?$/i, "").trim() || "RawShuffle";
       const artist = track?.artist || track?.channel || (isYouTubeMusic ? "YouTube Music" : "YouTube");
       const playing = Boolean(video && !video.paused && !video.ended);
@@ -1316,10 +1320,11 @@
     // Unlock & unmute immediately inside the user gesture before switching tracks (preserves Safari autoplay!)
     window.__rsUserPaused = false;
     lastNavCompletedAt = Date.now();
+    silenceGhostVideos();
     ensureUnmuted();
     try {
-      const vidEl = document.querySelector("video.html5-main-video") || document.querySelector("video");
-      if (vidEl && vidEl.paused) {
+      const vidEl = getMainVideoElement();
+      if (vidEl && vidEl.paused && !isGhostOrPreviewVideo(vidEl)) {
         const pr = vidEl.play();
         if (pr && typeof pr.catch === "function") pr.catch(() => {});
       }
@@ -1416,7 +1421,7 @@
       jumpToTrackIndex(prevIdx, false);
       return;
     }
-    const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
+    const video = getMainVideoElement();
     if (video) {
       video.currentTime = 0;
       video.play().catch(() => {});
@@ -1426,7 +1431,7 @@
   function syncBarPlayPauseIcon() {
     const btn = document.querySelector("#rawshuffle-bar .rs-playpause");
     if (!btn) return;
-    const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
+    const video = getMainVideoElement();
     const playing = Boolean(video && !video.paused && !video.ended);
     const nextSym = playing ? "⏸" : "▶";
     if (btn.textContent !== nextSym) {
@@ -1437,7 +1442,7 @@
   }
 
   function togglePlayPause() {
-    const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
+    const video = getMainVideoElement();
     if (!video) return;
     if (video.paused) {
       window.__rsUserPaused = false;
@@ -1447,18 +1452,135 @@
       lastUserPauseAt = Date.now();
       clearPendingAutoplay();
       video.pause();
+      silenceGhostVideos(video);
     }
     syncBarPlayPauseIcon();
     syncNativeNowPlaying();
   }
 
+  const INLINE_PREVIEW_SELECTOR = "#inline-preview-player, ytd-video-preview";
+
+  function isElementVisiblyRendered(el) {
+    if (!el || !document.contains(el)) return false;
+    try {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 12 || rect.height <= 12) return false;
+      const style = window.getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return false;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function isGhostOrPreviewVideo(el) {
+    if (!el || typeof el.closest !== "function") return true;
+    if (el.closest(INLINE_PREVIEW_SELECTOR)) return true;
+    const mini = el.closest("ytd-miniplayer");
+    if (mini && !mini.hasAttribute("active") && !isElementVisiblyRendered(mini)) return true;
+    if (el.closest("[hidden]") && !isElementVisiblyRendered(el)) return true;
+    return false;
+  }
+
+  function getMainVideoElement() {
+    try {
+      if (isYouTubeMusic) {
+        const ytmSels = [
+          "ytmusic-player #movie_player video.html5-main-video",
+          "ytmusic-player video.html5-main-video",
+          "ytmusic-player video",
+          "#movie_player video.html5-main-video"
+        ];
+        for (const sel of ytmSels) {
+          const v = document.querySelector(sel);
+          if (v && !v.closest(INLINE_PREVIEW_SELECTOR)) return v;
+        }
+        return null;
+      }
+
+      if (isMobileYouTube) {
+        const mobSels = [
+          "#movie_player video.html5-main-video",
+          "#player-container-id video.html5-main-video",
+          "#player-container-id video"
+        ];
+        for (const sel of mobSels) {
+          const v = document.querySelector(sel);
+          if (v && !v.closest(INLINE_PREVIEW_SELECTOR)) return v;
+        }
+        return null;
+      }
+
+      const desktopSels = [
+        "ytd-watch-flexy:not([hidden]) #movie_player video.html5-main-video",
+        "ytd-watch-grid:not([hidden]) #movie_player video.html5-main-video",
+        "ytd-miniplayer #movie_player video.html5-main-video",
+        "ytd-miniplayer video.html5-main-video",
+        "ytd-miniplayer video",
+        "#movie_player video.html5-main-video",
+        "ytd-watch-flexy:not([hidden]) video.html5-main-video",
+        "ytd-watch-grid:not([hidden]) video.html5-main-video"
+      ];
+
+      // Pass 1: visibly rendered watch player or open Miniplayer
+      for (const sel of desktopSels) {
+        const v = document.querySelector(sel);
+        if (v && !v.closest(INLINE_PREVIEW_SELECTOR) && isElementVisiblyRendered(v)) {
+          return v;
+        }
+      }
+
+      // Pass 2: backgrounded/minimized tab fallback
+      const candidates = Array.from(document.querySelectorAll("video.html5-main-video, video")).filter(
+        (v) => !v.closest(INLINE_PREVIEW_SELECTOR)
+      );
+      const playing = candidates.find((v) => !v.paused && !v.ended);
+      if (playing) return playing;
+      for (const sel of desktopSels) {
+        const v = document.querySelector(sel);
+        if (v && !isGhostOrPreviewVideo(v)) return v;
+      }
+      return candidates[0] || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function silenceGhostVideos(keepVideo = null) {
+    try {
+      const mainVideo = keepVideo || getMainVideoElement();
+      const mainPlaying = Boolean(mainVideo && !mainVideo.paused && !mainVideo.ended);
+      const videos = document.querySelectorAll("video");
+      videos.forEach((v) => {
+        if (v === mainVideo) return;
+        const inPreview = Boolean(v.closest(INLINE_PREVIEW_SELECTOR));
+        if (inPreview) {
+          if (!isElementVisiblyRendered(v) || mainPlaying) {
+            if (!v.muted) v.muted = true;
+            if (!v.paused) {
+              try { v.pause(); } catch (_) {}
+            }
+          }
+          return;
+        }
+        // Only silence secondary non-preview videos if mainVideo is actively playing AND the other video is invisible!
+        if (mainPlaying && !isElementVisiblyRendered(v)) {
+          if (!v.muted) v.muted = true;
+          if (!v.paused) {
+            try { v.pause(); } catch (_) {}
+          }
+        }
+      });
+    } catch (_) {}
+  }
+
   function findBestVideoForPiP() {
-    const all = Array.from(document.querySelectorAll("video"));
-    if (!all.length) return null;
-    // Prefer an active video with actual video frames (videoWidth > 0)
+    const primary = getMainVideoElement();
+    if (primary && primary.videoWidth > 0 && primary.videoHeight > 0) return primary;
+    const all = Array.from(document.querySelectorAll("video")).filter((v) => !isGhostOrPreviewVideo(v));
+    if (!all.length) return primary;
     const withFrames = all.find((v) => v.videoWidth > 0 && v.videoHeight > 0);
-    if (withFrames) return withFrames;
-    return all.find((v) => v.classList.contains("html5-main-video")) || all[0];
+    return withFrames || primary || all[0];
   }
 
   function isVideoInPiP(video) {
@@ -1583,30 +1705,38 @@
 
   function ensureUnmuted() {
     try {
-      const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      const video = getMainVideoElement();
       if (video) {
         if (video.muted) video.muted = false;
         if (video.volume === 0) video.volume = 1.0;
       }
+      silenceGhostVideos(video);
     } catch (_) {}
 
-    // Click YouTube's "Tap to unmute" overlay if visible on screen
+    // Click YouTube's "Tap to unmute" overlay ONLY inside the active main watch player
     try {
-      const unmuteSelectors = [
-        "button.ytp-unmute",
-        ".ytp-unmute",
-        'button[aria-label="Unmute"]',
-        'button[aria-label="Tap to unmute"]',
-        'button[aria-label*="Unmute" i]',
-        ".ytm-mute-button"
-      ];
-      for (const sel of unmuteSelectors) {
-        const el = document.querySelector(sel);
-        if (!el) continue;
-        const rect = el.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-          el.click();
-          break;
+      const playerScope =
+        document.querySelector("ytd-watch-flexy:not([hidden]) #movie_player") ||
+        document.querySelector("ytd-watch-grid:not([hidden]) #movie_player") ||
+        document.querySelector("ytmusic-player") ||
+        document.getElementById("movie_player");
+      if (playerScope && !isGhostOrPreviewVideo(playerScope)) {
+        const unmuteSelectors = [
+          "button.ytp-unmute",
+          ".ytp-unmute",
+          'button[aria-label="Unmute"]',
+          'button[aria-label="Tap to unmute"]',
+          'button[aria-label*="Unmute" i]',
+          ".ytm-mute-button"
+        ];
+        for (const sel of unmuteSelectors) {
+          const el = playerScope.querySelector(sel);
+          if (!el || isGhostOrPreviewVideo(el)) continue;
+          const rect = el.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            el.click();
+            break;
+          }
         }
       }
     } catch (_) {}
@@ -1640,7 +1770,7 @@
       } catch (_) {}
       setTimeout(() => {
         ensureUnmuted();
-        const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
+        const video = getMainVideoElement();
         if (video && video.paused && !window.__rsUserPaused) {
           video.play().catch(() => {});
         }
@@ -1775,7 +1905,7 @@
       if (path.some((n) => n && n.id === "rawshuffle-bar")) return;
       if (window.__rsUserPaused) return;
       ensureUnmuted();
-      const v = findBestVideoForPiP() || document.querySelector("video.html5-main-video") || document.querySelector("video");
+      const v = getMainVideoElement();
       if (v && v.paused && !v.ended) {
         try { window.postMessage({ type: "RAWSHUFFLE_FORCE_PLAY" }, window.location.origin); } catch (_) {}
         v.play().catch(() => {});
@@ -1838,6 +1968,7 @@
         '.ytp-play-button, .ytp-large-play-button, ytmusic-player-bar #play-pause-button, button[aria-label="Play video"], .player-controls-middle button[aria-label*="Play" i]'
       );
       for (const btn of candidates) {
+        if (isGhostOrPreviewVideo(btn)) continue;
         const rect = btn.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) continue;
         const label = ((btn.getAttribute("aria-label") || btn.getAttribute("title") || "")).toLowerCase();
@@ -1863,7 +1994,7 @@
 
       attempts++;
       attachVideoListeners();
-      const video = findBestVideoForPiP() || document.querySelector("video.html5-main-video") || document.querySelector("video");
+      const video = getMainVideoElement();
       autoDismissBlockingPopups();
       ensureUnmuted();
 
@@ -2010,7 +2141,7 @@
   }
 
   function attachVideoListeners() {
-    const video = findBestVideoForPiP() || document.querySelector("video.html5-main-video") || document.querySelector("video");
+    const video = getMainVideoElement();
     if (!video) return;
     if (video === attachedVideo && document.contains(attachedVideo)) return;
     attachedVideo = video;
@@ -2032,6 +2163,7 @@
 
     video.addEventListener("ended", () => {
       syncBarPlayPauseIcon();
+      reportDiscordPresence(true);
     });
 
     video.addEventListener("play", () => {
@@ -2041,6 +2173,7 @@
       }
       syncBarPlayPauseIcon();
       syncNativeNowPlaying();
+      reportDiscordPresence(true);
     });
 
     video.addEventListener("loadstart", () => {
@@ -2084,11 +2217,13 @@
     video.addEventListener("seeked", () => {
       // Catch delayed server-side watch-history seek that fires right after track starts!
       enforceTrackStartZeroOnVideo(video);
+      setTimeout(() => reportDiscordPresence(false), 350);
     });
 
     video.addEventListener("pause", () => {
       syncBarPlayPauseIcon();
       syncNativeNowPlaying();
+      reportDiscordPresence(true);
 
       const inSkipAutoplayWindow = Boolean(
         settings.enabled && pendingAutoplay && Date.now() < pendingAutoplay.expiresAt
@@ -2212,7 +2347,7 @@
       "click",
       (e) => {
         if (e.isTrusted && matchControlInEventPath(e, "pause")) {
-          const v = findBestVideoForPiP() || document.querySelector("video.html5-main-video") || document.querySelector("video");
+          const v = getMainVideoElement();
           if (v && !v.paused) {
             window.__rsUserPaused = true;
             lastUserPauseAt = Date.now();
@@ -2240,7 +2375,7 @@
     );
 
     window.addEventListener("message", (event) => {
-      if (event.source !== window) return;
+      if (event.source !== window || event.origin !== window.location.origin) return;
       const data = event.data;
       if (!data || typeof data.type !== "string") return;
 
@@ -2293,6 +2428,7 @@
         autoDismissBlockingPopups();
         enforceAutoplayIfFlagged("nav_done");
         renderUI();
+        setTimeout(() => reportDiscordPresence(false), 600);
         return;
       }
 
@@ -2322,10 +2458,13 @@
   async function toggleRawShuffle() {
     const newEnabled = !settings.enabled;
     settings.enabled = newEnabled;
+    try {
+      await api.storage.local.set({ enabled: newEnabled });
+    } catch (_) {}
     await api.runtime.sendMessage({
       type: "UPDATE_SETTINGS",
       patch: { enabled: newEnabled }
-    });
+    }).catch(() => {});
 
     const pid = getPlaylistIdFromUrl();
     api.runtime.sendMessage({ type: "SET_TAB_BADGE", active: newEnabled && Boolean(pid) }).catch(() => {});
@@ -2687,7 +2826,7 @@
         prevBtn.title = "Previous Shuffled Song";
         prevBtn.textContent = "⏮";
 
-        const curVidEl = document.querySelector("video.html5-main-video") || document.querySelector("video");
+        const curVidEl = getMainVideoElement();
         const isPlayingNow = Boolean(curVidEl && !curVidEl.paused && !curVidEl.ended);
         const playPauseBtn = document.createElement("button");
         playPauseBtn.className = "rs-icon-btn rs-playpause";
@@ -2789,6 +2928,129 @@
     }
   }
 
+
+  // -------------------------------------------------------------------------
+  // Desktop Discord Rich Presence Reporter (YouTube & YouTube Music only)
+  // -------------------------------------------------------------------------
+  let lastRpcSentSig = "";
+  let lastRpcSentAt = 0;
+  let lastRpcSentPos = 0;
+  let rpcReportInFlight = false;
+
+  function requestTrackMetaFromBridge(timeoutMs = 350) {
+    return new Promise((resolve) => {
+      injectPageBridge();
+      const requestId = `meta_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      let done = false;
+      const timer = setTimeout(() => {
+        if (done) return;
+        done = true;
+        window.removeEventListener("message", onMsg);
+        resolve(null);
+      }, timeoutMs);
+
+      function onMsg(event) {
+        if (event.source !== window || event.origin !== window.location.origin) return;
+        const d = event.data;
+        if (!d || d.type !== "RAWSHUFFLE_TRACK_META_DATA" || d.requestId !== requestId) return;
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        window.removeEventListener("message", onMsg);
+        resolve(d.meta || null);
+      }
+
+      window.addEventListener("message", onMsg);
+      window.postMessage({ type: "RAWSHUFFLE_GET_TRACK_META", requestId }, window.location.origin);
+    });
+  }
+
+  async function reportDiscordPresence(force = false) {
+    if (window.__rawshuffleInLiveContainer || window.__rawshuffleInAndroidApp || isMobileYouTube) return;
+    if (!settings.discordRpcEnabled) return;
+    if (rpcReportInFlight) return;
+    rpcReportInFlight = true;
+
+    try {
+      const meta = await requestTrackMetaFromBridge(350);
+      const pid = getPlaylistIdFromUrl();
+      const curIdx = getCurrentTrackIndex();
+      const indexedTrack = curIdx >= 0 ? playlistTracks[curIdx] : null;
+
+      if (!meta || !meta.videoId || !meta.isPlaying || meta.isAd) {
+        if (lastRpcSentSig !== "IDLE" || force) {
+          lastRpcSentSig = "IDLE";
+          lastRpcSentAt = Date.now();
+          api.runtime
+            .sendMessage({
+              type: "DISCORD_RPC_HEARTBEAT",
+              payload: { isPlaying: false }
+            })
+            .catch(() => {});
+        }
+        return;
+      }
+
+      const title = meta.title || indexedTrack?.title || "";
+      const artist = meta.artist || indexedTrack?.artist || indexedTrack?.channel || "";
+      const album = meta.album || indexedTrack?.album || "";
+      const thumbnail = meta.thumbnail || indexedTrack?.thumbnail || `https://i.ytimg.com/vi/${meta.videoId}/hqdefault.jpg`;
+      const rawshuffleOnPlaylist = Boolean(settings.enabled && pid);
+
+      const sig = [
+        meta.platform,
+        meta.videoId,
+        title,
+        artist,
+        meta.channelName || "",
+        meta.hasArtistBadge ? 1 : 0,
+        meta.isTopicOrVevo ? 1 : 0,
+        meta.attributedArtist || "",
+        meta.attributedSong || "",
+        meta.descriptionSnippet ? 1 : 0,
+        meta.category || ""
+      ].join("|");
+      const now = Date.now();
+      const prevVid = lastRpcSentSig ? lastRpcSentSig.split("|")[1] : "";
+      const isNewVideo = meta.videoId !== prevVid;
+      const expectedPos = lastRpcSentPos + (now - lastRpcSentAt) / 1000;
+      const seekDrifted =
+        !meta.isLive &&
+        lastRpcSentSig === sig &&
+        lastRpcSentAt > 0 &&
+        Math.abs((meta.currentTime || 0) - expectedPos) > 4.0;
+
+      if (!force && sig === lastRpcSentSig && !seekDrifted) {
+        return;
+      }
+
+      lastRpcSentSig = sig;
+      lastRpcSentAt = now;
+      lastRpcSentPos = meta.currentTime || 0;
+
+      if (isNewVideo && !isYouTubeMusic) {
+        setTimeout(() => reportDiscordPresence(false), 1800);
+      }
+
+      api.runtime
+        .sendMessage({
+          type: "DISCORD_RPC_HEARTBEAT",
+          payload: {
+            ...meta,
+            title,
+            artist,
+            album,
+            thumbnail,
+            rawshuffleActive: rawshuffleOnPlaylist,
+            playlistId: pid || null
+          }
+        })
+        .catch(() => {});
+    } finally {
+      rpcReportInFlight = false;
+    }
+  }
+
   function syncCustomHotkeyListener() {
     if (!window.RawShuffleHotkeys) return;
     if (!customHotkeyListener) {
@@ -2803,6 +3065,34 @@
     });
   }
 
+  if (api.storage?.onChanged) {
+    api.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== "local" || !changes) return;
+      let changed = false;
+      let discordChanged = false;
+      for (const [k, v] of Object.entries(changes)) {
+        if (v && "newValue" in v) {
+          settings[k] = v.newValue;
+          changed = true;
+          if (k.startsWith("discord")) discordChanged = true;
+        }
+      }
+      if (changed) {
+        syncCustomHotkeyListener();
+        if (discordChanged) {
+          lastRpcSentSig = "";
+          reportDiscordPresence(true);
+        }
+        if (settings.enabled) {
+          killYouTubeNativeShuffle();
+          const pid = getPlaylistIdFromUrl();
+          if (pid && playlistTracks.length === 0) indexFullPlaylist(pid);
+        }
+        renderUI();
+      }
+    });
+  }
+
   api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.type === "SETTINGS_CHANGED") {
       settings = { ...settings, ...msg.settings };
@@ -2810,6 +3100,8 @@
         companionConnected = msg.companionConnected;
       }
       syncCustomHotkeyListener();
+      lastRpcSentSig = "";
+      reportDiscordPresence(true);
       if (settings.enabled) {
         killYouTubeNativeShuffle();
         const pid = getPlaylistIdFromUrl();
@@ -2870,16 +3162,46 @@
     renderUI();
   }
 
+  async function readInitialSettings() {
+    let localStored = null;
+    try {
+      const raw = await api.storage.local.get(null);
+      if (raw && typeof raw === "object") {
+        localStored = raw;
+      }
+    } catch (_) {}
+
+    // Apply storage.local immediately so page reloads never wait on a cold MV3 background wake
+    if (localStored) {
+      settings = { ...settings, ...localStored };
+    }
+
+    // Request background settings & companion state with a short timeout so init() can never hang
+    const msgRes = await Promise.race([
+      api.runtime.sendMessage({ type: "GET_SETTINGS" }).catch(() => null),
+      new Promise((resolve) => setTimeout(() => resolve(null), 1500))
+    ]);
+
+    if (msgRes?.settings && typeof msgRes.settings === "object") {
+      settings = { ...settings, ...msgRes.settings };
+      if (localStored && typeof localStored.enabled === "boolean") {
+        settings.enabled = localStored.enabled;
+      }
+    }
+    if (typeof msgRes?.companionConnected === "boolean") {
+      companionConnected = msgRes.companionConnected;
+    }
+  }
+
   async function init() {
     injectPageBridge();
-    const res = await api.runtime.sendMessage({ type: "GET_SETTINGS" }).catch(() => null);
-    if (res?.settings) {
-      settings = { ...settings, ...res.settings };
-    }
-    if (typeof res?.companionConnected === "boolean") {
-      companionConnected = res.companionConnected;
-    }
+    await readInitialSettings();
     syncCustomHotkeyListener();
+
+    // Immediately render active bar & sync green toolbar badge before playlist indexing finishes
+    if (getPlaylistIdFromUrl()) {
+      renderUI();
+    }
 
     interceptYouTubePlayerButtons();
     await handlePageChange();
@@ -2899,7 +3221,7 @@
     const persistPlayingStateBeforeReload = () => {
       try {
         if (!settings.enabled || window.__rsUserPaused) return;
-        const v = findBestVideoForPiP() || document.querySelector("video.html5-main-video") || document.querySelector("video");
+        const v = getMainVideoElement();
         if (v && !v.paused && !v.ended) {
           sessionStorage.setItem(
             AUTOPLAY_FLAG_KEY,
@@ -2908,7 +3230,12 @@
         }
       } catch (_) {}
     };
-    window.addEventListener("beforeunload", persistPlayingStateBeforeReload);
+    window.addEventListener("beforeunload", () => {
+      persistPlayingStateBeforeReload();
+      if (settings.discordRpcEnabled) {
+        api.runtime.sendMessage({ type: "DISCORD_RPC_HEARTBEAT", payload: { isPlaying: false } }).catch(() => {});
+      }
+    });
     window.addEventListener("pagehide", persistPlayingStateBeforeReload);
 
     window.addEventListener("pageshow", (e) => {
@@ -2948,6 +3275,7 @@
     }, 500);
 
     setInterval(() => {
+      silenceGhostVideos();
       attachVideoListeners();
       syncMediaSessionState();
       if (syncManualTrackToHistory()) {
@@ -2960,11 +3288,12 @@
       if (getPlaylistIdFromUrl() && !document.getElementById("rawshuffle-bar")) {
         renderUI();
       }
+      reportDiscordPresence(false);
     }, 1500);
 
     setInterval(() => {
       if (!settings.enabled || isNavigating || !getPlaylistIdFromUrl()) return;
-      const video = document.querySelector("video.html5-main-video") || document.querySelector("video");
+      const video = getMainVideoElement();
       if (!video || video.loop) return;
       if (video.ended || (video.duration > 3 && !video.paused && video.duration - video.currentTime <= 1.2)) {
         triggerEndOfTrackShuffle(video);

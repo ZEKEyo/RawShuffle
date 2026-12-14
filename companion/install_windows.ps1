@@ -8,7 +8,7 @@ $SourceDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $InstallDir = Join-Path $env:LOCALAPPDATA "RawShuffle-Hotkeys"
 
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host "  RawShuffle: Windows Background Hotkeys Setup" -ForegroundColor Cyan
+Write-Host "  RawShuffle: Windows Companion Setup (Hotkeys + Discord RPC)" -ForegroundColor Cyan
 Write-Host "  Enables custom keyboard & mouse hotkeys (Alt+F5..F8, Alt+Mouse4, MiddleClick)" -ForegroundColor Gray
 Write-Host "  anywhere on Windows (even while minimized or gaming)" -ForegroundColor Gray
 Write-Host "============================================================" -ForegroundColor Cyan
@@ -97,7 +97,7 @@ foreach ($f in $FilesToCopy) {
 
 # Write run_companion.bat using the exact full path to python.exe (works even if not on PATH)
 $BatPath = Join-Path $InstallDir "run_companion.bat"
-$BatContent = "@echo off`r`n`"$PythonExe`" `"%~dp0rawshuffle_companion.py`"`r`n"
+$BatContent = "@echo off`r`n`"$PythonExe`" -I `"%~dp0rawshuffle_companion.py`"`r`n"
 Set-Content -Path $BatPath -Value $BatContent -Encoding ASCII
 
 # 1. Register Firefox Native Messaging Host (fixed extension ID — automatic)
@@ -125,13 +125,25 @@ if (-not $ChromeExtensionId) {
 }
 
 if ($ChromeExtensionId) {
+    $ChromeExtensionId = $ChromeExtensionId.Trim().ToLower()
+    if ($ChromeExtensionId -notmatch '^[a-p]{32}$') {
+        Write-Host "[ERROR] Invalid Chromium Extension ID format (expected 32 lowercase letters a-p)." -ForegroundColor Red
+        exit 1
+    }
+    $AllowedOrigins = [System.Collections.Generic.List[string]]::new()
+    $AllowedOrigins.Add("chrome-extension://$ChromeExtensionId/")
+    $EdgeStoreId = "ifnjccbiadefmpkbdlihamcfdpahbhcm"
+    if ($ChromeExtensionId -ne $EdgeStoreId) {
+        $AllowedOrigins.Add("chrome-extension://$EdgeStoreId/")
+    }
+
     $ChromeManifestPath = Join-Path $InstallDir "com.rawshuffle.companion.chrome.json"
     $ChromeManifest = @{
         name = $HostName
-        description = "RawShuffle Windows Background Hotkeys Helper"
+        description = "RawShuffle Windows Companion (Background Hotkeys + Discord Rich Presence)"
         path = $BatPath
         type = "stdio"
-        allowed_origins = @("chrome-extension://$ChromeExtensionId/")
+        allowed_origins = $AllowedOrigins.ToArray()
     } | ConvertTo-Json -Depth 4
     Set-Content -Path $ChromeManifestPath -Value $ChromeManifest -Encoding UTF8
 
@@ -156,6 +168,6 @@ Write-Host "  (You can now safely delete the unzipped Downloads folder.)" -Foreg
 Write-Host ""
 Write-Host "  Next step:" -ForegroundColor Green
 Write-Host "  1. Click the RawShuffle icon in your browser toolbar." -ForegroundColor White
-Write-Host "  2. Turn ON 'Windows Background Hotkeys' and click Allow." -ForegroundColor White
+Write-Host "  2. Turn ON 'Windows Background Hotkeys' and/or 'Discord Rich Presence'." -ForegroundColor White
 Write-Host "  3. Try Alt+F5..F8 or click Edit Keybinds to record any keyboard + mouse combo!" -ForegroundColor White
 Write-Host "============================================================" -ForegroundColor Green

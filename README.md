@@ -30,9 +30,9 @@ Every GitHub Release automatically builds and attaches all **9 platform assets**
 | **Chrome, Brave, Vivaldi, Opera** *(Desktop & Vivaldi Android)* | YouTube, YT Music, Spotify Web *(opt-in)* | **[Chrome Web Store](https://chromewebstore.google.com/detail/kpgjodgagibnijgjbedbfpnmddijijdh)** | Universal keyboard & mouse hotkeys in-tab + built-in global `Ctrl+Shift+7`–`0` + optional Windows helper for global keyboard & mouse combos. |
 | **Microsoft Edge** *(Desktop & Android)* | YouTube, YT Music, Spotify Web *(opt-in)* | **[Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/rawshuffle-%E2%80%94-true-random-/ifnjccbiadefmpkbdlihamcfdpahbhcm)** | Universal keyboard & mouse hotkeys in-tab + built-in global `Ctrl+Shift+7`–`0` + optional Windows helper for global keyboard & mouse combos. |
 | **Mozilla Firefox** *(Desktop & Android)* | YouTube, YT Music, Spotify Web *(opt-in)* | **[Firefox Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/rawshuffle/)** | Auto-pinned to toolbar; universal keyboard & mouse hotkeys in-tab; pairs great with uBlock Origin on Firefox Android; optional Windows helper for unfocused desktop keyboard & mouse combos. |
-| **Android Standalone App** *(Android 8.0+)* | YouTube, YT Music, Spotify Web *(Widevine DRM)* | Download **[`RawShuffle-Android.apk`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffle-Android.apk)** *(or track via [Obtainium](https://github.com/ImranR98/Obtainium))* | Direct install, never expires. Background audio, Lock Screen/Bluetooth/Android Auto controls, native PiP, and in-app sign-in. See [`mobile/android-app/`](mobile/android-app/). |
-| **iOS Safari Userscript** *(Easiest for iOS)* | YouTube, YT Music, Spotify Web | Install **[Userscripts](https://apps.apple.com/us/app/userscripts/id1463298887)** → drop in **[`RawShuffle.user.js`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffle.user.js)** | 0 SideStore slots, never expires. SPA unmuted autoplay, sticky Song/Video toggle, 0:00 track start, 1-tap Miniplayer (`⧉`), and compact movable bar. |
-| **iOS LiveContainer App** *(0 App Extensions)* | YouTube, YT Music, Spotify *(Connect)* | Download **[`RawShuffle-LiveContainer.ipa`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffle-LiveContainer.ipa)** → import into **[LiveContainer](https://github.com/LiveContainer/LiveContainer)** | 0 extra SideStore slots. Keeps sign-in in-app, background audio, PiP, and CarPlay/Lock Screen controls. *(Note: iOS `WKWebView` lacks Widevine DRM, so the Spotify tab works for full indexing, search & Spotify Connect.)* See [`mobile/ios-app/`](mobile/ios-app/). |
+| **Android Standalone App** *(Android 8.0+)* | YouTube, YT Music | Download **[`RawShuffle-Android.apk`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffle-Android.apk)** *(or track via [Obtainium](https://github.com/ImranR98/Obtainium))* | Direct install, never expires. Background audio, Lock Screen/Bluetooth/Android Auto controls, native PiP, and in-app sign-in. See [`mobile/android-app/`](mobile/android-app/). |
+| **iOS Safari Userscript** *(Easiest for iOS)* | YouTube, YT Music | Install **[Userscripts](https://apps.apple.com/us/app/userscripts/id1463298887)** → drop in **[`RawShuffle.user.js`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffle.user.js)** | 0 SideStore slots, never expires. SPA unmuted autoplay, sticky Song/Video toggle, 0:00 track start, 1-tap Miniplayer (`⧉`), and compact movable bar. |
+| **iOS LiveContainer App** *(0 App Extensions)* | YouTube, YT Music | Download **[`RawShuffle-LiveContainer.ipa`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffle-LiveContainer.ipa)** → import into **[LiveContainer](https://github.com/LiveContainer/LiveContainer)** | 0 extra SideStore slots. Keeps sign-in in-app, background audio, PiP, and CarPlay/Lock Screen controls. *(For Spotify on iOS, use `RawShuffleSpotify.dylib` below.)* See [`mobile/ios-app/`](mobile/ios-app/). |
 | **iOS Native `.dylib` Tweaks** *(Zero CydiaSubstrate)* | Native iOS YouTube ([YouMod](https://github.com/Tonwalter888/YouMod) / `uYouEnhanced`) & Spotify ([EeveeSpotifyReincarnated](https://github.com/SideloadLabs/EeveeSpotifyReincarnated)) | Download **[`RawShuffleYT.dylib`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffleYT.dylib)** & **[`RawShuffleSpotify.dylib`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffleSpotify.dylib)** | 0 extra SideStore slots. Order-preserving random jumps past YouTube's 200-song cap (`RawShuffleYT`) and Orbit CSPRNG hooks (`RawShuffleSpotify`). See [`mobile/ios-tweaks/`](mobile/ios-tweaks/). |
 | **Spotify Desktop App** *(Windows / macOS / Linux)* | Official Spotify Desktop App | **[ZEKEyo/RawShuffle-Spicetify](https://github.com/ZEKEyo/RawShuffle-Spicetify)** *(also on Spicetify Marketplace)* | 2-minute setup for Official Spotify + Spicetify or all-in-one ad-free Windows LibreSpot. |
 | **SoundCloud & More** | *Planned* | — | Additional streaming platforms will be considered based on community demand. |
@@ -44,6 +44,7 @@ Every GitHub Release automatically builds and attaches all **9 platform assets**
 - **True Unbiased Randomness:** Uses hardware Web Crypto CSPRNG (`crypto.getRandomValues`) with rejection sampling so every other track has an exact `1 / (N - 1)` probability, never repeating back-to-back.
 - **Smooth YouTube Music Experience:** Preserves your explicit **Song / Video** tab preference across skips (gracefully falling back to Song on audio-only tracks and returning to Video on the next video track), enforces clean `0:00` track starts, and avoids full page reloads so Safari autoplay stays unlocked.
 - **Instant Playlist Search (`🔍`):** Filter 100% of loaded songs locally by title, artist, channel, album, or `#number` (`↑`/`↓`/`Enter`/`Esc`) without triggering site shortcuts while typing.
+- **Desktop Discord Rich Presence (YouTube & YouTube Music):** Optional local Discord IPC integration via the Windows Companion showing **Listening to YouTube / YouTube Music** with live progress bar, corroborated artist/title parsing, a subtle `via RawShuffle` corner icon, a live-updating (25s) **Listen Along** button, strict **Music Only Mode** (hides podcasts, gaming clips & non-music videos even inside playlists), and **Games Take Priority** (plus an optional Vencord plugin for simultaneous game + music cards).
 - **Universal Keyboard & Mouse Hotkeys:** Click **Edit Keybinds** in the popup to record almost any combination of keyboard keys and mouse buttons (`Alt+Mouse4`, `Ctrl+Mouse5`, `MiddleClick`, `Mouse4+Mouse5`, `Numpad+`, `F1`–`F24`, single keys, or in-tab wheel chords), with an exclusive YouTube/Spotify target switch and an optional zero-hook Windows helper for unfocused/in-game use.
 - **Movable & Collapsible Bar + Live Controls (`⏮ ⏸ ⏭`):** Draggable (`⋮⋮`) and collapsible (`—`) floating bar on YouTube Music, Spotify Web, and mobile (optional floating mode on desktop YouTube), plus full Media Session & PiP Miniplayer support.
 - **Manual-Pick History:** Clicking any track manually inserts it into shuffle history so **Previous** and **Next** step cleanly through both random skips and manual picks.
@@ -69,8 +70,27 @@ Want to skip or pause YouTube or Spotify Web while your browser is minimized or 
 ### Security Summary
 Every file in [`companion/`](companion/) is readable plain text using only Python 3's standard library:
 - **Not a keylogger & zero game latency:** Uses `user32.RegisterHotKey()` for standard keyboard combos and targeted `GetAsyncKeyState()` checks *only* for your 4 configured mouse/chord bindings—zero low-level OS hooks (`WH_KEYBOARD_LL`/`WH_MOUSE_LL`).
-- **Zero internet / zero background daemon:** Communicates strictly over local `stdio` and exits immediately when your browser closes or the toggle is turned OFF.
+- **Zero internet, isolated Python (`-I`), & strict input validation:** Runs in Python isolated mode (`-I`), enforces bounded local `stdio` frames, strictly validates YouTube video IDs and thumbnail hosts, and exits immediately when your browser closes or both toggles are OFF.
 - **1-click uninstall:** Double-click `Uninstall-Windows-Hotkeys.bat` inside `%LOCALAPPDATA%\RawShuffle-Hotkeys`.
+
+---
+
+## Discord Rich Presence (YouTube & YouTube Music)
+Show **Listening to YouTube** or **Listening to YouTube Music** on your Discord desktop profile with zero Discord account login—runs 100% locally over Discord's official IPC pipe (`\\.\pipe\discord-ipc-*`) using the same Windows Companion. *(Spotify is untouched so Discord's native Spotify integration continues working normally.)*
+
+- **Strict Music Only Mode (ON by default):** Automatically hides podcasts, gaming clips/montages, reactions, reviews, tutorials, vlogs, and YouTube Shorts—even if you are shuffling a playlist or the video has copyrighted background music.
+- **Live "Listen Along" Button:** Refreshes every 25 seconds while playing so friends clicking **Listen Along** on desktop or iOS jump straight to your current playback position.
+- **Smart Artist & Title Resolution:** Cross-checks YouTube Content ID attribution, YouTube Music metadata, Official Artist/Topic channels, and description credits (deduplicating repeated credits without altering band names like *Simon & Garfunkel* or *Lil Nas X*), and cleanly falls back to `YouTube` on ambiguous fan uploads.
+- **Games Take Priority (ON by default):** Automatically pauses YouTube presence while any game is running (read-only Windows APIs, zero `OpenProcess` calls), and restores it when you exit.
+
+### Bonus: Simultaneous Game + YouTube RPC (Optional Vencord Plugin)
+Want Discord to behave like Spotify's native integration—keeping **🎮 Playing VALORANT** (or any game) pinned on your mini status bar while **both** your game and your live **Listening to YouTube** card (with live 25s **Listen Along** updates) appear on your full profile?
+
+1. Install the bundled [`ActivityPriority` Vencord userplugin](vencord-plugin/README.md) (`vencord-plugin/activityPriority/index.ts`).
+2. Enable **ActivityPriority** in Discord **Settings → Vencord → Plugins**.
+3. Turn **Games Take Priority** **OFF** in the RawShuffle popup while leaving **Show YouTube & YT Music on Discord** **ON**.
+
+*(Without the Vencord plugin, keep **Games Take Priority** **ON**—turning it off without Vencord causes Discord's status bar to alternate between your game and YouTube whenever a song changes or refreshes.)*
 
 ---
 
@@ -79,5 +99,16 @@ Every file in [`companion/`](companion/) is readable plain text using only Pytho
 - **Windows (No Node.js):** Double-click `Build-Extensions.bat`.
 - **All-Platform CI Release:** Tag `vX.Y.Z` or manually run **Actions → Build & Release RawShuffle (All Platforms)** to build browser zips, `RawShuffle.user.js`, `RawShuffle-Android.apk`, `RawShuffle-LiveContainer.ipa`, and both iOS `.dylib` tweaks.
 
+## Transparency & AI-Assisted Development
+In the spirit of full transparency, **RawShuffle is a vibecoded, AI-assisted open-source project built with Google Gemini 4 Neon.**
+
+Rather than asking for blind trust, the project is structured so anyone can verify what it does in minutes:
+- **100% open-source & readable:** All extension code, userscripts, mobile apps, and the dependency-free Windows Python helper are plain text with zero obfuscation or minification.
+- **Reproducible CI builds:** Every release asset (`.zip`, `.apk`, `.ipa`, `.dylib`) is compiled directly from this repository via [`.github/workflows/release.yml`](.github/workflows/release.yml).
+- **Privacy & security by design:** Zero telemetry, zero analytics, zero remote code execution, strictly scoped host permissions (no `https://*/*`), and isolated-mode (`python -I`) local execution for the optional companion.
+
+Bug reports, code reviews, security audits, and pull requests are always welcome.
+
 ## FAQ
 - **"Not trusted by Enhanced Safe Browsing" in Chrome?** Google displays this standard banner on newly published Chrome Web Store extensions for users with Chrome's *Enhanced protection* enabled until a developer account builds a few months of history. RawShuffle is 100% open source and runs entirely locally.
+- **Is this AI-generated / vibecoded?** Yes — RawShuffle is built with **Google Gemini 4 Neon** and tested heavily on real playlists across desktop browsers, Android, iOS, and Discord. Every line of source code is public and built transparently through GitHub Actions so you can inspect or audit anything before installing.

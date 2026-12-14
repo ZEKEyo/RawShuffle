@@ -460,6 +460,7 @@
       <nav class="nav-links" aria-label="Primary">
         <a href="#downloads">Downloads</a>
         <a href="#features" class="hide-sm">Features</a>
+        <a href="#discord-rpc" class="hide-sm">Discord RPC</a>
         <a href="./privacy.html">Privacy Policy</a>
         <a href="https://github.com/ZEKEyo/RawShuffle" target="_blank" rel="noopener noreferrer">GitHub</a>
       </nav>
@@ -510,13 +511,13 @@
             <span class="tag">Extensions</span>
           </div>
           <p>
-            Full <code>1..N</code> playlist indexing for Public, Unlisted, Private, and Liked playlists on YouTube, YouTube Music, and optional Spotify Web, plus universal keyboard &amp; mouse hotkeys and Instant Playlist Search.
+            Full <code>1..N</code> playlist indexing for Public, Unlisted, Private, and Liked playlists on YouTube, YouTube Music, and optional Spotify Web, plus universal keyboard &amp; mouse hotkeys, optional Discord Rich Presence (with Music Only Mode), and Instant Playlist Search.
           </p>
           <div class="dl-list">
             <a class="dl-chip primary-chip" href="https://chromewebstore.google.com/detail/kpgjodgagibnijgjbedbfpnmddijijdh" target="_blank" rel="noopener noreferrer">Chrome Web Store</a>
             <a class="dl-chip" href="https://microsoftedge.microsoft.com/addons/detail/rawshuffle-%E2%80%94-true-random-/ifnjccbiadefmpkbdlihamcfdpahbhcm" target="_blank" rel="noopener noreferrer">Edge Add-ons</a>
             <a class="dl-chip" href="https://addons.mozilla.org/firefox/addon/rawshuffle/" target="_blank" rel="noopener noreferrer">Firefox Add-ons</a>
-            <a class="dl-chip" href="https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip" target="_blank" rel="noopener noreferrer">Windows Hotkeys</a>
+            <a class="dl-chip" href="https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip" target="_blank" rel="noopener noreferrer">Windows Companion (Hotkeys + Discord)</a>
           </div>
         </article>
 
@@ -526,7 +527,7 @@
             <span class="tag">Direct APK</span>
           </div>
           <p>
-            Install the standalone Android app directly with no extra tools—includes YouTube, YouTube Music &amp; Spotify tabs, background audio, Lock Screen &amp; Bluetooth controls, and native Picture-in-Picture.
+            Install the standalone Android app directly with no extra tools—includes YouTube &amp; YouTube Music tabs, background audio, Lock Screen &amp; Bluetooth controls, and native Picture-in-Picture.
           </p>
           <div class="dl-list">
             <a class="dl-chip primary-chip" href="https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffle-Android.apk" target="_blank" rel="noopener noreferrer">RawShuffle-Android.apk</a>
@@ -540,7 +541,7 @@
             <span class="tag">0 SideStore Slots</span>
           </div>
           <p>
-            Use the Safari Userscript (zero expiration), the standalone LiveContainer app (YouTube, YouTube Music &amp; Spotify tabs) with PiP and background playback, or zero-substrate <code>.dylib</code> tweaks for native YouTube &amp; Spotify IPAs.
+            Use the Safari Userscript (zero expiration), the standalone LiveContainer app (YouTube &amp; YouTube Music tabs) with PiP and background playback, or zero-substrate <code>.dylib</code> tweaks for native YouTube &amp; Spotify IPAs.
           </p>
           <div class="dl-list">
             <a class="dl-chip primary-chip" href="https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffle.user.js" target="_blank" rel="noopener noreferrer">RawShuffle.user.js</a>
@@ -611,12 +612,49 @@
       </div>
     </section>
 
+    <section id="discord-rpc">
+      <div class="section-header">
+        <h2>Desktop Discord Rich Presence &amp; Vencord Priority Guide</h2>
+        <p>Show <strong>Listening to YouTube</strong> or <strong>Listening to YouTube Music</strong> on Discord locally via the Windows Companion&mdash;with zero Discord login and zero Spotify conflicts.</p>
+      </div>
+
+      <div class="grid-2">
+        <article class="card">
+          <div class="card-top">
+            <h3>YouTube &amp; YT Music Rich Presence</h3>
+            <span class="tag">Zero Config</span>
+          </div>
+          <p>
+            Displays live song progress, corroborated artist/title parsing, a subtle <code>via RawShuffle</code> badge, a live-updating (25s) <strong>Listen Along</strong> timestamp button, strict <strong>Music Only Mode</strong> (hides podcasts, gaming clips, reactions &amp; Shorts even inside playlists), and <strong>Games Take Priority</strong>.
+          </p>
+          <div class="dl-list">
+            <a class="dl-chip primary-chip" href="https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip" target="_blank" rel="noopener noreferrer">Download Windows Companion</a>
+            <a class="dl-chip" href="https://github.com/ZEKEyo/RawShuffle/blob/main/companion/README.md" target="_blank" rel="noopener noreferrer">Companion &amp; Security Docs</a>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-top">
+            <h3>Bonus: Simultaneous Game + Music (Vencord)</h3>
+            <span class="tag">Optional Plugin</span>
+          </div>
+          <p>
+            Want Discord to stay pinned on <strong>Playing VALORANT</strong> (or any game) in your mini status bar while your full profile displays <strong>both</strong> your game and your live YouTube track with 25s <strong>Listen Along</strong> updates? Install the optional <code>ActivityPriority</code> Vencord plugin and turn <em>Games Take Priority</em> OFF.
+          </p>
+          <div class="dl-list">
+            <a class="dl-chip primary-chip" href="https://github.com/ZEKEyo/RawShuffle/tree/main/vencord-plugin" target="_blank" rel="noopener noreferrer">Vencord Setup Guide</a>
+            <a class="dl-chip" href="https://github.com/ZEKEyo/RawShuffle/blob/main/vencord-plugin/activityPriority/index.ts" target="_blank" rel="noopener noreferrer">View activityPriority/index.ts</a>
+          </div>
+        </article>
+      </div>
+    </section>
+
     <section>
       <div class="privacy-banner">
         <div>
           <h2>100% Local &amp; Privacy-First</h2>
           <p>
-            RawShuffle collects zero personal data, runs no analytics or ads, and never transmits your playlists or listening history to any server.
+            RawShuffle collects zero personal data, runs no analytics or ads, and never transmits your playlists or listening history to any server. It is an open-source, vibecoded (AI-assisted) project built with <strong>Google Gemini 4 Neon</strong>&mdash;every line of code is readable plain text and every release asset is built transparently via GitHub Actions.
           </p>
         </div>
         <a class="btn btn-primary" href="./privacy.html">View Privacy Policy</a>

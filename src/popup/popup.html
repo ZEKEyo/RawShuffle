@@ -22,6 +22,7 @@
     <section id="takeover-banner" class="banner banner-idle">
       <div id="takeover-title" class="banner-title">Open a YouTube or Spotify playlist</div>
       <div id="takeover-meta" class="banner-meta">Waiting for a playlist…</div>
+      <button id="btn-grant-yt-perm" type="button" class="btn btn-primary hidden" style="margin-top:8px; padding:7px 10px; font-size:12px;">Allow Always on YouTube</button>
     </section>
 
     <section class="primary-controls">
@@ -158,12 +159,86 @@
       <div id="companion-status" class="micro-meta"></div>
     </section>
 
+    <section id="card-discord" class="card">
+      <div class="section-header">
+        <span class="setting-title">Discord Rich Presence</span>
+        <button id="btn-discord-app-ids" type="button" class="link-btn">Custom IDs</button>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Show YouTube &amp; YT Music on Discord</div>
+          <div class="setting-desc">Displays "Listening to YouTube / YouTube Music" with a subtle RawShuffle badge (via Windows Companion).</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="opt-discord-rpc" />
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div id="discord-sub-controls" class="discord-sub-controls hidden">
+        <div class="sub-setting-row">
+          <div class="sub-setting-left">
+            <span class="sub-setting-label">Music Only Mode</span>
+            <span class="micro-meta">Strictly hides podcasts, gaming clips &amp; non-music videos (even in playlists)</span>
+          </div>
+          <label class="switch switch-sm">
+            <input type="checkbox" id="opt-discord-music-only" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="sub-setting-row">
+          <div class="sub-setting-left">
+            <span class="sub-setting-label">Games Take Priority</span>
+            <span class="micro-meta">Auto-pauses YouTube while gaming (turn OFF if using the optional Vencord plugin)</span>
+          </div>
+          <label class="switch switch-sm">
+            <input type="checkbox" id="opt-discord-game-priority" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="sub-setting-row">
+          <div class="sub-setting-left">
+            <span class="sub-setting-label">"Listen Along" Button</span>
+            <span class="micro-meta">Live-updating button (refreshes every 25s) opening the song at your current timestamp</span>
+          </div>
+          <label class="switch switch-sm">
+            <input type="checkbox" id="opt-discord-listen-along" />
+            <span class="slider"></span>
+          </label>
+        </div>
+      </div>
+
+      <div id="discord-appid-editor" class="keybind-editor hidden">
+        <div class="micro-meta">Built-in <strong>YouTube</strong> &amp; <strong>YouTube Music</strong> App IDs work out of the box. Leave blank to use defaults, or paste your own custom IDs:</div>
+        <div class="discord-id-row">
+          <label for="input-discord-yt-id">YouTube ID</label>
+          <input id="input-discord-yt-id" type="text" class="discord-id-input" placeholder="Built-in default (YouTube)" inputmode="numeric" />
+        </div>
+        <div class="discord-id-row">
+          <label for="input-discord-ytm-id">YT Music ID</label>
+          <input id="input-discord-ytm-id" type="text" class="discord-id-input" placeholder="Built-in default (YT Music)" inputmode="numeric" />
+        </div>
+        <div class="editor-actions">
+          <a href="../onboarding/welcome.html#discord-rpc" target="_blank" class="inline-link" style="font-size:11px;">30-sec setup guide</a>
+          <div class="editor-actions-right">
+            <button id="btn-cancel-discord-ids" type="button" class="btn-mini btn-mini-ghost">Cancel</button>
+            <button id="btn-save-discord-ids" type="button" class="btn-mini btn-mini-save">Save IDs</button>
+          </div>
+        </div>
+        <div id="discord-id-msg" class="micro-meta"></div>
+      </div>
+
+      <div id="discord-status" class="micro-meta"></div>
+    </section>
+
     <footer class="footer">
       <a href="../onboarding/welcome.html" target="_blank">Setup Guide</a>
       <div class="footer-right">
         <a href="https://github.com/ZEKEyo/RawShuffle" target="_blank">GitHub</a>
         <span>·</span>
-        <span>v1.4.2</span>
+        <span>v1.6.6</span>
       </div>
     </footer>
   </div>

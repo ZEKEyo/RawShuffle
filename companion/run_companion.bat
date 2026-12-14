@@ -1,2 +1,2 @@
 @echo off
-python "%~dp0rawshuffle_companion.py"
+python -I "%~dp0rawshuffle_companion.py"

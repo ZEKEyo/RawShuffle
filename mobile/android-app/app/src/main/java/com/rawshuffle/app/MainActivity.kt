@@ -15,7 +15,6 @@ import android.util.Rational
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
-import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -44,10 +43,6 @@ class MainActivity : AppCompatActivity() {
         YT_MUSIC(
             "https://music.youtube.com/library/playlists",
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-        ),
-        SPOTIFY(
-            "https://open.spotify.com/",
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         )
     }
 
@@ -58,7 +53,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnForward: ImageButton
     private lateinit var tabYouTube: TextView
     private lateinit var tabYtMusic: TextView
-    private lateinit var tabSpotify: TextView
     private lateinit var btnPip: ImageButton
     private lateinit var btnSearch: ImageButton
     private lateinit var btnMenu: ImageButton
@@ -108,7 +102,6 @@ class MainActivity : AppCompatActivity() {
         btnForward = findViewById(R.id.btnForward)
         tabYouTube = findViewById(R.id.tabYouTube)
         tabYtMusic = findViewById(R.id.tabYtMusic)
-        tabSpotify = findViewById(R.id.tabSpotify)
         btnPip = findViewById(R.id.btnPip)
         btnSearch = findViewById(R.id.btnSearch)
         btnMenu = findViewById(R.id.btnMenu)
@@ -148,12 +141,11 @@ class MainActivity : AppCompatActivity() {
             mediaPlaybackRequiresUserGesture = false
             javaScriptCanOpenWindowsAutomatically = true
             setSupportMultipleWindows(true)
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            allowFileAccess = false
+            allowContentAccess = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             useWideViewPort = true
             loadWithOverviewMode = true
-            setSupportZoom(true)
-            builtInZoomControls = true
-            displayZoomControls = false
             userAgentString = currentSite.userAgent
         }
 
@@ -167,8 +159,7 @@ class MainActivity : AppCompatActivity() {
             val allowedOrigins = setOf(
                 "https://m.youtube.com",
                 "https://www.youtube.com",
-                "https://music.youtube.com",
-                "https://open.spotify.com"
+                "https://music.youtube.com"
             )
             val combined = "$bgPlaybackShim\n$userscriptSource"
             WebViewCompat.addDocumentStartJavaScript(webView, combined, allowedOrigins)
@@ -180,14 +171,8 @@ class MainActivity : AppCompatActivity() {
                 val uri = request.url ?: return false
                 val scheme = uri.scheme?.lowercase() ?: ""
 
-                // Keep all standard web & Google/Spotify OAuth URLs strictly inside this app
-                if (scheme == "https" || scheme == "http" || scheme == "about" || scheme == "blob" || scheme == "data") {
-                    val host = uri.host?.lowercase() ?: ""
-                    val path = uri.path?.lowercase() ?: ""
-                    if ((host == "www.spotify.com" || host == "spotify.com" || host == "open.spotify.com") && path.startsWith("/download")) {
-                        view.loadUrl(Site.SPOTIFY.startUrl)
-                        return true
-                    }
+                // Keep standard HTTPS web & Google OAuth URLs strictly inside this app (block cleartext http/file/data/javascript)
+                if (scheme == "https" || scheme == "about" || scheme == "blob") {
                     return false
                 }
 
@@ -221,21 +206,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         val client = object : WebChromeClient() {
-            override fun onPermissionRequest(request: PermissionRequest?) {
-                if (request == null) return
-                val originHost = request.origin?.host?.lowercase() ?: ""
-                val wantsProtectedMedia = request.resources?.contains(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID) == true
-                if (wantsProtectedMedia && (originHost == "open.spotify.com" || originHost.endsWith(".spotify.com") || originHost.endsWith(".youtube.com"))) {
-                    runOnUiThread {
-                        try {
-                            request.grant(arrayOf(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID))
-                        } catch (_: Exception) {}
-                    }
-                    return
-                }
-                super.onPermissionRequest(request)
-            }
-
             override fun onCreateWindow(
                 view: WebView?,
                 isDialog: Boolean,
@@ -290,7 +260,7 @@ class MainActivity : AppCompatActivity() {
     private fun isYouTubeOrigin(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
         val host = Uri.parse(url).host?.lowercase() ?: return false
-        return host == "m.youtube.com" || host == "www.youtube.com" || host == "music.youtube.com" || host == "open.spotify.com"
+        return host == "m.youtube.com" || host == "www.youtube.com" || host == "music.youtube.com"
     }
 
     private fun injectUserscriptFallback() {
@@ -313,25 +283,10 @@ class MainActivity : AppCompatActivity() {
             val host = uri.host ?: ""
             val path = uri.encodedPath ?: ""
             val query = uri.encodedQuery?.let { "?$it" } ?: ""
-            if (host.contains("youtube.com") || host.contains("spotify.com")) {
+            if (host.contains("youtube.com")) {
                 return "https://$host$path$query"
             }
             return null
-        }
-
-        if (scheme == "spotify") {
-            val idx = raw.indexOf("://")
-            if (idx >= 0) {
-                var rest = raw.substring(idx + 3)
-                if (rest.startsWith("open.spotify.com/")) return "https://$rest"
-                if (!rest.startsWith("/")) rest = "/$rest"
-                return "https://open.spotify.com$rest"
-            }
-            val parts = raw.split(":")
-            if (parts.size >= 3) {
-                return "https://open.spotify.com/${parts[1]}/${parts[2]}"
-            }
-            return "https://open.spotify.com/"
         }
 
         if (scheme == "youtube" || scheme == "vnd.youtube" || scheme == "youtubemusic" || scheme == "vnd.youtube.music") {
@@ -362,9 +317,6 @@ class MainActivity : AppCompatActivity() {
         }
         tabYtMusic.setOnClickListener {
             loadSite(Site.YT_MUSIC, forceHome = (currentSite == Site.YT_MUSIC))
-        }
-        tabSpotify.setOnClickListener {
-            loadSite(Site.SPOTIFY, forceHome = (currentSite == Site.SPOTIFY))
         }
         btnPip.setOnClickListener {
             triggerMiniplayerPiP()
@@ -431,7 +383,6 @@ class MainActivity : AppCompatActivity() {
         return when (host.lowercase()) {
             "m.youtube.com", "www.youtube.com", "youtube.com" -> Site.YOUTUBE
             "music.youtube.com" -> Site.YT_MUSIC
-            "open.spotify.com" -> Site.SPOTIFY
             else -> null
         }
     }
@@ -468,8 +419,7 @@ class MainActivity : AppCompatActivity() {
         val muted = ContextCompat.getColor(this, R.color.rs_text_muted)
         val tabs = listOf(
             Site.YOUTUBE to tabYouTube,
-            Site.YT_MUSIC to tabYtMusic,
-            Site.SPOTIFY to tabSpotify
+            Site.YT_MUSIC to tabYtMusic
         )
         for ((site, tv) in tabs) {
             if (site == currentSite) {
@@ -480,7 +430,6 @@ class MainActivity : AppCompatActivity() {
                 tv.setTextColor(muted)
             }
         }
-        btnPip.visibility = if (currentSite == Site.SPOTIFY) View.GONE else View.VISIBLE
     }
 
     private fun setLoading(loading: Boolean) {
@@ -586,6 +535,9 @@ class MainActivity : AppCompatActivity() {
             total: Int
         ) {
             runOnUiThread {
+                if (!isYouTubeOrigin(webView.url)) return@runOnUiThread
+                val safeTitle = (title ?: "RawShuffle").take(140)
+                val safeArtist = (artist ?: "").take(140)
                 val changedPlayState = (isPlayingNow != playing)
                 isPlayingNow = playing
                 if (changedPlayState) updateAutoPipParams()
@@ -593,14 +545,14 @@ class MainActivity : AppCompatActivity() {
                 if (!playing && !serviceStarted) return@runOnUiThread
 
                 val artistLabel = if (index > 0 && total > 0) {
-                    "${artist?.ifBlank { "YouTube" } ?: "YouTube"} · #$index/$total"
+                    "${safeArtist.ifBlank { "YouTube" }} · #$index/$total"
                 } else {
-                    artist?.ifBlank { "YouTube" } ?: "YouTube"
+                    safeArtist.ifBlank { "YouTube" }
                 }
 
                 val svcIntent = Intent(this@MainActivity, MediaPlaybackService::class.java).apply {
                     action = MediaPlaybackService.ACTION_UPDATE
-                    putExtra(MediaPlaybackService.EXTRA_TITLE, title ?: "RawShuffle")
+                    putExtra(MediaPlaybackService.EXTRA_TITLE, safeTitle)
                     putExtra(MediaPlaybackService.EXTRA_ARTIST, artistLabel)
                     putExtra(MediaPlaybackService.EXTRA_PLAYING, playing)
                     putExtra(MediaPlaybackService.EXTRA_DURATION_MS, (durationSec * 1000.0).toLong().coerceAtLeast(0L))

@@ -11,8 +11,8 @@ android {
         applicationId = "com.rawshuffle.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "1.4.2"
+        versionCode = 43
+        versionName = "1.6.6"
     }
 
     signingConfigs {
