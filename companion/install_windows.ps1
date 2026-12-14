@@ -100,7 +100,7 @@ $BatPath = Join-Path $InstallDir "run_companion.bat"
 $BatContent = "@echo off`r`n`"$PythonExe`" -I `"%~dp0rawshuffle_companion.py`"`r`n"
 Set-Content -Path $BatPath -Value $BatContent -Encoding ASCII
 
-# 1. Register Firefox Native Messaging Host (fixed extension ID — automatic)
+# 1. Register Firefox Native Messaging Host (fixed extension ID - automatic)
 $FirefoxManifestPath = Join-Path $InstallDir "com.rawshuffle.companion.firefox.json"
 $FirefoxManifest = @{
     name = $HostName

@@ -47,15 +47,23 @@ function Refresh-SessionPath {
 }
 
 function Invoke-Checked([string]$FilePath, [string[]]$Arguments, [string]$StepLabel) {
-    & $FilePath @Arguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "$StepLabel failed (exit code $LASTEXITCODE)."
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $global:LASTEXITCODE = 0
+        & $FilePath @Arguments
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    if ($code -ne 0) {
+        throw "$StepLabel failed (exit code $code)."
     }
 }
 
 try {
     Write-Host "=================================================================" -ForegroundColor Cyan
-    Write-Host "  RawShuffle — ActivityPriority Auto-Installer (Vencord/Equicord)" -ForegroundColor Cyan
+    Write-Host "  RawShuffle - ActivityPriority Auto-Installer (Vencord/Equicord)" -ForegroundColor Cyan
     Write-Host "=================================================================" -ForegroundColor Cyan
     Write-Host "Zero admin rights required. All files stay in your user profile." -ForegroundColor DarkGray
 
@@ -133,7 +141,7 @@ try {
     # 3. Ensure pnpm is available (user-level global npm install, no admin needed)
     Write-Step "Checking pnpm..."
     if (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) {
-        Write-Warn "pnpm not found — installing pnpm via npm..."
+        Write-Warn "pnpm not found - installing pnpm via npm..."
         Invoke-Checked "npm" @("install", "-g", "pnpm") "npm install -g pnpm"
         Refresh-SessionPath
     }
@@ -146,11 +154,19 @@ try {
     # 4. Clone or update Vencord / Equicord source repository
     Write-Step "Fetching $Client source code..."
     if (Test-Path (Join-Path $InstallDir ".git")) {
-        Write-Host "Existing $Client clone found — pulling latest updates..." -ForegroundColor Gray
+        Write-Host "Existing $Client clone found - pulling latest updates..." -ForegroundColor Gray
         Push-Location $InstallDir
         try {
-            & git pull --ff-only
-            if ($LASTEXITCODE -ne 0) {
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            try {
+                $global:LASTEXITCODE = 0
+                & git pull --ff-only
+                $pullCode = $LASTEXITCODE
+            } finally {
+                $ErrorActionPreference = $prevEap
+            }
+            if ($pullCode -ne 0) {
                 Write-Warn "git pull skipped (local changes or branch divergence). Continuing with existing source."
             } else {
                 Write-Ok "$Client source updated."
@@ -193,9 +209,17 @@ try {
     Push-Location $InstallDir
     try {
         Write-Step "Installing $Client dependencies (this takes 1-2 minutes the first time)..."
-        & pnpm install --frozen-lockfile
-        if ($LASTEXITCODE -ne 0) {
-            Write-Warn "Frozen lockfile install returned $LASTEXITCODE — retrying with standard pnpm install..."
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        try {
+            $global:LASTEXITCODE = 0
+            & pnpm install --frozen-lockfile
+            $installCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $prevEap
+        }
+        if ($installCode -ne 0) {
+            Write-Warn "Frozen lockfile install returned $installCode - retrying with standard pnpm install..."
             Invoke-Checked "pnpm" @("install") "pnpm install"
         }
         Write-Ok "Dependencies ready."
