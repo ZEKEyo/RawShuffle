@@ -1,20 +1,20 @@
 <#
 .SYNOPSIS
-    Automated source-build installer & updater for the RawShuffle ActivityPriority Vencord/Equicord userplugin.
+    Automated source-build installer, updater, and uninstaller for the RawShuffle ActivityPriority Vencord/Equicord userplugin.
 .DESCRIPTION
     Because standard Vencord/Equicord installers intentionally disable custom userplugins,
     this script automates the local source build cleanly inside %LOCALAPPDATA%:
-      1. Checks for Git, Node.js, and pnpm (offers automatic winget install if missing).
-      2. Clones or updates Vencord (default) or Equicord into %LOCALAPPDATA%\RawShuffle-<Client>.
-      3. Installs RawShuffle's ActivityPriority userplugin into src\userplugins\activityPriority\index.ts.
-      4. Runs pnpm install, pnpm build, and opens the official interactive pnpm inject menu.
-    Re-run this script anytime to update Vencord/Equicord and ActivityPriority together.
+      - Install / Update: Checks Git, Node.js, and pnpm, clones/updates Vencord or Equicord,
+        adds RawShuffle's ActivityPriority userplugin, compiles, and opens pnpm inject.
+      - Uninstall (-Uninstall): Runs pnpm uninject to restore vanilla Discord and optionally
+        deletes the %LOCALAPPDATA%\RawShuffle-<Client> build folder.
 #>
 [CmdletBinding()]
 param(
     [ValidateSet("Vencord", "Equicord", "")]
     [string]$Client = "",
-    [string]$InstallDir = ""
+    [string]$InstallDir = "",
+    [switch]$Uninstall
 )
 
 $ErrorActionPreference = "Stop"
@@ -63,24 +63,105 @@ function Invoke-Checked([string]$FilePath, [string[]]$Arguments, [string]$StepLa
 
 try {
     Write-Host "=================================================================" -ForegroundColor Cyan
-    Write-Host "  RawShuffle - ActivityPriority Auto-Installer (Vencord/Equicord)" -ForegroundColor Cyan
+    Write-Host "  RawShuffle - ActivityPriority Manager (Vencord / Equicord)" -ForegroundColor Cyan
     Write-Host "=================================================================" -ForegroundColor Cyan
     Write-Host "Zero admin rights required. All files stay in your user profile." -ForegroundColor DarkGray
 
-    # 1. Choose client (Vencord default, or Equicord)
-    if (-not $Client) {
+    Refresh-SessionPath
+
+    # 1. Interactive mode selector if -Client and -Uninstall were not passed
+    if (-not $Uninstall -and -not $Client) {
         Write-Host ""
-        Write-Host "Which Discord mod do you want to build?" -ForegroundColor White
-        Write-Host "  [1] Vencord  (default)" -ForegroundColor Gray
-        Write-Host "  [2] Equicord" -ForegroundColor Gray
-        $choice = (Read-Host "Press Enter for Vencord, or type 2 for Equicord").Trim()
-        if ($choice -eq "2" -or $choice -match "^equicord$") {
+        Write-Host "What would you like to do?" -ForegroundColor White
+        Write-Host "  [1] Install / Update Vencord  + ActivityPriority (default)" -ForegroundColor Gray
+        Write-Host "  [2] Install / Update Equicord + ActivityPriority" -ForegroundColor Gray
+        Write-Host "  [3] Uninstall Vencord / Equicord local build" -ForegroundColor Gray
+        $choice = (Read-Host "Enter 1, 2, or 3 (Press Enter for 1)").Trim()
+        if ($choice -eq "3" -or $choice -match "^uninstall$") {
+            $Uninstall = $true
+        } elseif ($choice -eq "2" -or $choice -match "^equicord$") {
             $Client = "Equicord"
         } else {
             $Client = "Vencord"
         }
     }
 
+    # ==========================================================================
+    # UNINSTALL FLOW
+    # ==========================================================================
+    if ($Uninstall) {
+        if (-not $Client) {
+            $hasVen = Test-Path (Join-Path $env:LOCALAPPDATA "RawShuffle-Vencord")
+            $hasEqu = Test-Path (Join-Path $env:LOCALAPPDATA "RawShuffle-Equicord")
+            if ($hasVen -and -not $hasEqu) {
+                $Client = "Vencord"
+            } elseif ($hasEqu -and -not $hasVen) {
+                $Client = "Equicord"
+            } else {
+                Write-Host ""
+                Write-Host "Which local build do you want to uninstall?" -ForegroundColor White
+                Write-Host "  [1] Vencord  (default)" -ForegroundColor Gray
+                Write-Host "  [2] Equicord" -ForegroundColor Gray
+                $uChoice = (Read-Host "Press Enter for Vencord, or type 2 for Equicord").Trim()
+                $Client = if ($uChoice -eq "2" -or $uChoice -match "^equicord$") { "Equicord" } else { "Vencord" }
+            }
+        }
+
+        if (-not $InstallDir) {
+            $InstallDir = Join-Path $env:LOCALAPPDATA "RawShuffle-$Client"
+        }
+
+        Write-Step "Uninstalling $Client ($InstallDir)..."
+
+        if (Test-Path $InstallDir) {
+            if (Get-Command pnpm -ErrorAction SilentlyContinue) {
+                Write-Host "Launching official $Client uninjector (select your Discord client to restore vanilla Discord)..." -ForegroundColor Yellow
+                Push-Location $InstallDir
+                try {
+                    $prevEap = $ErrorActionPreference
+                    $ErrorActionPreference = "Continue"
+                    try {
+                        $global:LASTEXITCODE = 0
+                        & pnpm uninject
+                        $unCode = $LASTEXITCODE
+                    } finally {
+                        $ErrorActionPreference = $prevEap
+                    }
+                    if ($unCode -eq 0) {
+                        Write-Ok "$Client uninjected from Discord."
+                    } else {
+                        Write-Warn "pnpm uninject exited with code $unCode (Discord may already be uninjected)."
+                    }
+                } finally {
+                    Pop-Location
+                }
+            } else {
+                Write-Warn "pnpm not found on PATH - skipping pnpm uninject. You can also uninject via the official $Client installer."
+            }
+
+            $delAns = (Read-Host "Delete local build folder '$InstallDir'? [Y/n]").Trim()
+            if ($delAns -eq "" -or $delAns -match "^y") {
+                Remove-Item -LiteralPath $InstallDir -Recurse -Force
+                Write-Ok "Deleted $InstallDir"
+            } else {
+                Write-Host "Kept build folder: $InstallDir" -ForegroundColor Gray
+            }
+        } else {
+            Write-Warn "Local build folder '$InstallDir' was not found. Nothing to remove."
+        }
+
+        Write-Host ""
+        Write-Host "=================================================================" -ForegroundColor Green
+        Write-Host "  Uninstall Complete!" -ForegroundColor Green
+        Write-Host "=================================================================" -ForegroundColor Green
+        Write-Host "  1. Fully QUIT Discord from the Windows system tray and reopen it."
+        Write-Host "  2. In RawShuffle popup -> Discord Rich Presence, turn 'Games Take Priority' back ON."
+        exit 0
+    }
+
+    # ==========================================================================
+    # INSTALL / UPDATE FLOW
+    # ==========================================================================
     $RepoUrl = if ($Client -eq "Equicord") {
         "https://github.com/Equicord/Equicord.git"
     } else {
@@ -96,7 +177,6 @@ try {
 
     # 2. Check prerequisites (Git, Node.js, npm)
     Write-Step "Checking prerequisites (Git & Node.js)..."
-    Refresh-SessionPath
 
     $hasWinget = [bool](Get-Command winget -ErrorAction SilentlyContinue)
     $installedSomething = $false
@@ -182,7 +262,7 @@ try {
         Write-Ok "Cloned $Client into $InstallDir"
     }
 
-    # 5. Install RawShuffle's ActivityPriority userplugin (prefer local file next to script, else download raw from GitHub)
+    # 5. Install RawShuffle's ActivityPriority userplugin
     Write-Step "Installing ActivityPriority userplugin..."
     $PluginTargetDir = Join-Path $InstallDir "src\userplugins\activityPriority"
     $PluginTargetFile = Join-Path $PluginTargetDir "index.ts"
@@ -246,7 +326,7 @@ try {
     Write-Host "  2. Open Discord Settings -> $Client -> Plugins -> search 'ActivityPriority' -> toggle ON."
     Write-Host "  3. Open RawShuffle popup -> Discord Rich Presence -> turn 'Games Take Priority' OFF."
     Write-Host ""
-    Write-Host "Tip: Re-run this script anytime to update $Client and ActivityPriority together." -ForegroundColor DarkGray
+    Write-Host "Tip: Re-run this script anytime to update, or choose [3] / pass -Uninstall to remove." -ForegroundColor DarkGray
     exit 0
 } catch {
     Write-Fail $_.Exception.Message

@@ -51,7 +51,7 @@ Instead of typing every build command manually, use the bundled plain-text Power
 Invoke-WebRequest -Uri "https://raw.githubusercontent.com/ZEKEyo/RawShuffle/main/vencord-plugin/Install-Vencord-ActivityPriority.ps1" -OutFile "$env:TEMP\Install-Vencord-ActivityPriority.ps1"
 powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\Install-Vencord-ActivityPriority.ps1"
 ```
-*(Prefer to inspect it first? Open [`Install-Vencord-ActivityPriority.ps1`](Install-Vencord-ActivityPriority.ps1) right here on GitHub—every line is readable plain text. Re-run the script anytime to pull Vencord updates and rebuild automatically.)*
+*(Prefer to inspect it first? Open [`Install-Vencord-ActivityPriority.ps1`](Install-Vencord-ActivityPriority.ps1) right here on GitHub—every line is readable plain text. Re-run the script anytime to update, or pick **[3] Uninstall** / run [`Uninstall-Vencord-ActivityPriority.bat`](Uninstall-Vencord-ActivityPriority.bat) to uninject and remove the local build cleanly.)*
 
 #### After the Script Finishes
 1. Right-click the **Discord icon in the Windows system tray** (bottom-right taskbar arrow) → **Quit Discord**, then reopen Discord.
