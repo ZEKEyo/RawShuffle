@@ -203,6 +203,12 @@ class MainActivity : AppCompatActivity() {
                     injectUserscriptFallback()
                 }
             }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                updateNavButtons()
+                syncTabFromUrl(url)
+            }
         }
 
         val client = object : WebChromeClient() {
@@ -307,7 +313,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupToolbarControls() {
         btnBack.setOnClickListener {
-            if (webView.canGoBack()) webView.goBack()
+            if (webView.canGoBack()) {
+                webView.goBack()
+            } else {
+                webView.evaluateJavascript("window.__rawshuffleMobileControl?.minifyWatchPage();", null)
+            }
+        }
         }
         btnForward.setOnClickListener {
             if (webView.canGoForward()) webView.goForward()

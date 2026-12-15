@@ -25,6 +25,11 @@ const DEFAULT_SETTINGS = {
   discordListenAlong: true,     // Show live timestamped "Listen Along" button on Discord profile
   discordYtAppId: "",           // Optional custom Discord Developer Application ID ("YouTube")
   discordYtmAppId: "",          // Optional custom Discord Developer Application ID ("YouTube Music")
+  taskbarWidgetEnabled: false,  // Optional Windows Taskbar Now-Playing Widget (via Windows Companion)
+  taskbarHideOnPlayingTab: true,// Auto-hide taskbar widget when viewing the exact playing tab
+  taskbarHideInFullscreen: true,// Auto-hide taskbar widget during fullscreen apps/games
+  taskbarShowElapsedTime: true, // Show elapsed / total track time on taskbar widget
+  taskbarCompactMode: false,    // Narrower compact taskbar widget for smaller taskbars
   customHotkeys: {
     "prev-track": "Alt+F5",
     "toggle-pause": "Alt+F6",
@@ -55,6 +60,11 @@ const ALLOWED_SETTINGS_KEYS = new Set([
   "discordListenAlong",
   "discordYtAppId",
   "discordYtmAppId",
+  "taskbarWidgetEnabled",
+  "taskbarHideOnPlayingTab",
+  "taskbarHideInFullscreen",
+  "taskbarShowElapsedTime",
+  "taskbarCompactMode",
   "customHotkeys",
   "companionHotkeys"
 ]);
@@ -70,6 +80,8 @@ let bgServicesInitPromise = null;
 let discordActiveTabId = null;
 let discordLastPayloadSig = "";
 let discordLastStartEpoch = 0;
+const taskbarTabsState = new Map(); // tabId -> { platform, title, artist, trackId, currentTime, duration, paused, isLive, enabled, playlistCount, updatedAt, lastPlayingAt }
+let taskbarActiveTabId = null;
 let discordRpcStatus = {
   connected: false,
   showing: false,
@@ -479,13 +491,243 @@ function buildCompanionConfigMessage(settings) {
       gamePriority: settings.discordGamePriority !== false,
       ytAppId: String(settings.discordYtAppId || DEFAULT_DISCORD_YT_APP_ID).trim(),
       ytmAppId: String(settings.discordYtmAppId || DEFAULT_DISCORD_YTM_APP_ID).trim()
+    },
+    taskbarWidget: {
+      enabled: Boolean(settings.taskbarWidgetEnabled),
+      hideOnPlayingTab: settings.taskbarHideOnPlayingTab !== false,
+      hideInFullscreen: settings.taskbarHideInFullscreen !== false,
+      showElapsedTime: settings.taskbarShowElapsedTime !== false,
+      compactMode: Boolean(settings.taskbarCompactMode)
     }
   };
 }
 
 function shouldKeepCompanionRunning(settings) {
-  return Boolean(settings.companionEnabled || settings.discordRpcEnabled);
+  return Boolean(settings.companionEnabled || settings.discordRpcEnabled || settings.taskbarWidgetEnabled);
 }
+
+let lastBrowserWindowFocusId = null;
+
+async function computeIsViewingTab(tabId) {
+  if (!tabId) return false;
+  const noneId = api.windows?.WINDOW_ID_NONE ?? -1;
+  if (lastBrowserWindowFocusId === noneId) return false;
+  try {
+    const tab = await api.tabs.get(tabId);
+    if (!tab || !tab.active) return false;
+    if (api.windows?.get) {
+      const win = await api.windows.get(tab.windowId);
+      if (win && (win.focused === false || win.state === "minimized")) return false;
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function pushTaskbarStateToCompanion() {
+  const settings = await getSettings();
+  if (!settings.taskbarWidgetEnabled) return;
+  if (!companionPort) {
+    const ok = await connectCompanion();
+    if (!ok || !companionPort) return;
+  }
+  // Verify tracked tabs still exist (never prune on a short timer since background tabs throttle intervals!)
+  for (const tid of Array.from(taskbarTabsState.keys())) {
+    try {
+      await api.tabs.get(tid);
+    } catch (_) {
+      taskbarTabsState.delete(tid);
+    }
+  }
+  const entries = Array.from(taskbarTabsState.entries()).filter(([, st]) => st && st.title);
+  if (entries.length === 0) {
+    taskbarActiveTabId = null;
+    try { companionPort.postMessage({ type: "taskbar-clear" }); } catch (_) {}
+    return;
+  }
+  entries.sort((a, b) => {
+    const sa = a[1];
+    const sb = b[1];
+    if (sa.paused !== sb.paused) return sa.paused ? 1 : -1;
+    if ((sb.lastPlayingAt || 0) !== (sa.lastPlayingAt || 0)) return (sb.lastPlayingAt || 0) - (sa.lastPlayingAt || 0);
+    return (sb.updatedAt || 0) - (sa.updatedAt || 0);
+  });
+  const [chosenTabId, chosen] = entries[0];
+  taskbarActiveTabId = chosenTabId;
+  const isViewingPlayingTab = await computeIsViewingTab(chosenTabId);
+  // Advance elapsed time cleanly when re-pushing on window/tab focus change
+  let effectiveTime = Number(chosen.currentTime || 0);
+  if (!chosen.paused && !chosen.isLive && chosen.updatedAt > 0) {
+    const dt = Math.max(0, (Date.now() - chosen.updatedAt) / 1000);
+    effectiveTime += dt;
+    if (chosen.duration > 0) effectiveTime = Math.min(effectiveTime, chosen.duration);
+  }
+  try {
+    companionPort.postMessage({
+      type: "taskbar-update",
+      state: {
+        tabId: chosenTabId,
+        platform: chosen.platform || "youtube",
+        title: chosen.title || "",
+        artist: chosen.artist || "",
+        trackId: chosen.trackId || "",
+        currentTime: effectiveTime,
+        duration: Number(chosen.duration || 0),
+        paused: Boolean(chosen.paused),
+        isLive: Boolean(chosen.isLive),
+        enabled: Boolean(chosen.enabled),
+        playlistCount: Number(chosen.playlistCount || 0),
+        isViewingPlayingTab
+      }
+    });
+  } catch (_) {}
+}
+
+async function handleTaskbarHeartbeat(tabId, payload) {
+  if (!tabId) return;
+  const settings = await getSettings();
+  if (!settings.taskbarWidgetEnabled) {
+    taskbarTabsState.delete(tabId);
+    return;
+  }
+  if (!payload || !payload.title) {
+    taskbarTabsState.delete(tabId);
+    await pushTaskbarStateToCompanion();
+    return;
+  }
+  const now = Date.now();
+  const prev = taskbarTabsState.get(tabId);
+  const paused = Boolean(payload.paused);
+  taskbarTabsState.set(tabId, {
+    platform: String(payload.platform || "youtube"),
+    title: String(payload.title || "").slice(0, 160),
+    artist: String(payload.artist || "").slice(0, 120),
+    trackId: String(payload.trackId || "").slice(0, 128),
+    currentTime: Math.max(0, Number(payload.currentTime || 0)),
+    duration: Math.max(0, Number(payload.duration || 0)),
+    paused,
+    isLive: Boolean(payload.isLive),
+    enabled: Boolean(payload.enabled),
+    playlistCount: Math.max(0, Number(payload.playlistCount || 0)),
+    updatedAt: now,
+    lastPlayingAt: !paused ? now : (prev?.lastPlayingAt || 0)
+  });
+  await pushTaskbarStateToCompanion();
+}
+
+async function handleTaskbarCompanionCommand(msg) {
+  const cmd = msg?.command;
+  if (!cmd) return;
+  const targetTabId = taskbarActiveTabId;
+
+  if (cmd === "disable-taskbar-widget") {
+    const prev = await getSettings();
+    const updated = { ...prev, taskbarWidgetEnabled: false };
+    try { await api.storage.local.set({ taskbarWidgetEnabled: false }); } catch (_) {}
+    taskbarTabsState.clear();
+    taskbarActiveTabId = null;
+    if (shouldKeepCompanionRunning(updated)) {
+      try { companionPort?.postMessage(buildCompanionConfigMessage(updated)); } catch (_) {}
+    } else {
+      disconnectCompanion();
+    }
+    await broadcastSettingsToMediaTabs(updated);
+    return;
+  }
+
+  if (cmd === "sync-widget-prefs") {
+    const patch = {};
+    if (typeof msg.hideOnPlayingTab === "boolean") patch.taskbarHideOnPlayingTab = msg.hideOnPlayingTab;
+    if (typeof msg.hideInFullscreen === "boolean") patch.taskbarHideInFullscreen = msg.hideInFullscreen;
+    if (typeof msg.showElapsedTime === "boolean") patch.taskbarShowElapsedTime = msg.showElapsedTime;
+    if (typeof msg.compactMode === "boolean") patch.taskbarCompactMode = msg.compactMode;
+    if (Object.keys(patch).length > 0) {
+      try { await api.storage.local.set(patch); } catch (_) {}
+    }
+    return;
+  }
+
+  if (cmd === "focus-source") {
+    if (targetTabId) {
+      try {
+        const tab = await api.tabs.update(targetTabId, { active: true });
+        if (tab?.windowId && api.windows?.update) {
+          await api.windows.update(tab.windowId, { focused: true });
+        }
+      } catch (_) {}
+    }
+    return;
+  }
+
+  if (cmd === "open-settings") {
+    if (targetTabId) {
+      try {
+        const tab = await api.tabs.update(targetTabId, { active: true });
+        if (tab?.windowId && api.windows?.update) {
+          await api.windows.update(tab.windowId, { focused: true });
+        }
+      } catch (_) {}
+    }
+    try {
+      if (typeof api.action?.openPopup === "function") {
+        await api.action.openPopup();
+        return;
+      }
+    } catch (_) {}
+    try {
+      await api.tabs.create({ url: api.runtime.getURL("popup/popup.html") });
+    } catch (_) {}
+    return;
+  }
+
+  if (cmd === "request-tracks") {
+    if (!targetTabId) return;
+    try {
+      const res = await api.tabs.sendMessage(targetTabId, { type: "GET_PLAYLIST_TRACKS" });
+      if (companionPort && Array.isArray(res?.tracks)) {
+        companionPort.postMessage({ type: "taskbar-tracks", tracks: res.tracks });
+      }
+    } catch (_) {}
+    return;
+  }
+
+  if (cmd === "play-track") {
+    if (!targetTabId) return;
+    try {
+      await api.tabs.sendMessage(targetTabId, {
+        type: "RAWSHUFFLE_PLAY_TRACK",
+        index: msg.index,
+        trackId: msg.trackId
+      });
+    } catch (_) {}
+    return;
+  }
+
+  if (targetTabId) {
+    try {
+      await api.tabs.sendMessage(targetTabId, { type: "RAWSHUFFLE_COMMAND", command: cmd });
+      return;
+    } catch (_) {}
+  }
+  if (["prev-track", "toggle-pause", "next-track", "toggle-shuffle"].includes(cmd)) {
+    await dispatchControlCommand(cmd);
+  }
+}
+
+api.tabs?.onActivated?.addListener(() => {
+  if (taskbarTabsState.size > 0) pushTaskbarStateToCompanion();
+});
+api.windows?.onFocusChanged?.addListener((windowId) => {
+  lastBrowserWindowFocusId = windowId;
+  if (taskbarTabsState.size > 0) pushTaskbarStateToCompanion();
+});
+api.tabs?.onRemoved?.addListener((tabId) => {
+  if (taskbarTabsState.has(tabId)) {
+    taskbarTabsState.delete(tabId);
+    pushTaskbarStateToCompanion();
+  }
+});
 
 async function connectCompanion() {
   if (companionPort) return true;
@@ -504,6 +746,8 @@ async function connectCompanion() {
       if (!msg) return;
       if (msg.action) {
         dispatchHotkeyDeduped(msg.action);
+      } else if (msg.type === "taskbar-command") {
+        handleTaskbarCompanionCommand(msg);
       } else if (msg.type === "status") {
         companionConnected = true;
         broadcastSettingsToMediaTabs();
@@ -551,6 +795,7 @@ function disconnectCompanion() {
   if (companionPort) {
     try {
       companionPort.postMessage({ type: "discord-clear" });
+      companionPort.postMessage({ type: "taskbar-clear" });
     } catch (_) {}
     try {
       companionPort.disconnect();
@@ -2471,7 +2716,14 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           if (!updated.discordRpcEnabled) {
             clearDiscordPresence("");
           }
+          if (!updated.taskbarWidgetEnabled) {
+            taskbarTabsState.clear();
+            taskbarActiveTabId = null;
+            try { companionPort?.postMessage({ type: "taskbar-clear" }); } catch (_) {}
+          }
         } else {
+          taskbarTabsState.clear();
+          taskbarActiveTabId = null;
           disconnectCompanion();
         }
 
@@ -2570,6 +2822,12 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case "DISCORD_RPC_HEARTBEAT": {
         await handleDiscordHeartbeat(sender.tab?.id ?? null, msg.payload || null);
         sendResponse({ ok: true, discordRpcStatus });
+        break;
+      }
+
+      case "TASKBAR_HEARTBEAT": {
+        await handleTaskbarHeartbeat(sender.tab?.id ?? null, msg.payload || null);
+        sendResponse({ ok: true });
         break;
       }
 

@@ -159,6 +159,69 @@
       <div id="companion-status" class="micro-meta"></div>
     </section>
 
+    <section id="card-taskbar" class="card">
+      <div class="section-header">
+        <span class="setting-title">Windows Taskbar Widget</span>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Show Now-Playing Widget on Taskbar</div>
+          <div class="setting-desc">Clean Windows taskbar pill with song title, elapsed time, search, skip, play/pause, refresh &amp; settings (via Windows Companion).</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="opt-taskbar-widget" />
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div id="taskbar-sub-controls" class="discord-sub-controls hidden">
+        <div class="sub-setting-row">
+          <div class="sub-setting-left">
+            <span class="sub-setting-label">Compact Mode</span>
+            <span class="micro-meta">Narrower pill (~37% smaller) for tighter taskbar space</span>
+          </div>
+          <label class="switch switch-sm">
+            <input type="checkbox" id="opt-taskbar-compact" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="sub-setting-row">
+          <div class="sub-setting-left">
+            <span class="sub-setting-label">Hide on Active Playing Tab</span>
+            <span class="micro-meta">Auto-hides when you are looking at the exact tab playing audio</span>
+          </div>
+          <label class="switch switch-sm">
+            <input type="checkbox" id="opt-taskbar-hide-tab" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="sub-setting-row">
+          <div class="sub-setting-left">
+            <span class="sub-setting-label">Auto-Hide in Fullscreen / Games</span>
+            <span class="micro-meta">Hides automatically during fullscreen videos or games</span>
+          </div>
+          <label class="switch switch-sm">
+            <input type="checkbox" id="opt-taskbar-hide-fs" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="sub-setting-row">
+          <div class="sub-setting-left">
+            <span class="sub-setting-label">Show Elapsed &amp; Total Time</span>
+            <span class="micro-meta">Displays live track timer (e.g. 1:24 / 3:45) alongside the title</span>
+          </div>
+          <label class="switch switch-sm">
+            <input type="checkbox" id="opt-taskbar-show-time" />
+            <span class="slider"></span>
+          </label>
+        </div>
+      </div>
+      <div id="taskbar-status" class="micro-meta"></div>
+    </section>
+
     <section id="card-discord" class="card">
       <div class="section-header">
         <span class="setting-title">Discord Rich Presence</span>
@@ -238,7 +301,7 @@
       <div class="footer-right">
         <a href="https://github.com/ZEKEyo/RawShuffle" target="_blank">GitHub</a>
         <span>·</span>
-        <span>v1.6.6</span>
+        <span>v1.7.0</span>
       </div>
     </footer>
   </div>

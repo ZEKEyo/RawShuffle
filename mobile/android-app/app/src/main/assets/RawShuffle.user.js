@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RawShuffle — True Random YouTube & YT Music Playlist Shuffle
 // @namespace    https://github.com/ZEKEyo/RawShuffle
-// @version      1.6.6
+// @version      1.7.0
 // @description  True unbiased CSPRNG random shuffle for YouTube & YouTube Music playlists of any size (Safari YT Music autoplay & SPA sync, Play/Pause bar, PiP).
 // @author       Ezekiel Motz (ZEKEyo)
 // @match        https://www.youtube.com/*
@@ -6223,7 +6223,7 @@
 
     const footer = document.createElement("div");
     footer.className = "rs-search-footer";
-    footer.textContent = `RawShuffle v1.6.6 · ${lastEntropySource} · ${formatNumber(playlistTracks.length)} tracks loaded`;
+    footer.textContent = `RawShuffle v1.7.0 · ${lastEntropySource} · ${formatNumber(playlistTracks.length)} tracks loaded`;
 
     modal.appendChild(body);
     modal.appendChild(footer);
@@ -6809,9 +6809,165 @@
     }, 300);
   }
 
+  function minifyWatchPage() {
+    try {
+      if (isYouTubeMusic) {
+        const playerPage = document.querySelector("ytmusic-player-page");
+        if (playerPage && playerPage.hasAttribute("player-page-open")) {
+          const closeBtn = document.querySelector(
+            'ytmusic-player-bar .toggle-player-page-button, ytmusic-player-page button[aria-label*="Close" i], ytmusic-player-bar button[aria-label*="player page" i]'
+          );
+          if (closeBtn) {
+            closeBtn.click();
+            return true;
+          }
+        }
+        return false;
+      }
+
+      // Mobile YouTube (m.youtube.com): collapse watch page to restore bottom pivot bar tabs
+      const minBtn = document.querySelector(
+        'button[aria-label*="Minimize" i], .ytm-player-minimize-button, .ytp-miniplayer-button'
+      );
+      if (minBtn) {
+        minBtn.click();
+        return true;
+      }
+
+      if (window.location.pathname === "/watch" || window.location.pathname.startsWith("/shorts/")) {
+        // Click YouTube's SPA home logo first — it cleanly exits /watch without full reload and immediately restores bottom tabs
+        const logoBtn = document.querySelector(
+          'ytm-home-logo a, a#home-icon, ytm-mobile-topbar-renderer a.mobile-topbar-header-endpoint, ytm-mobile-topbar-renderer a[href="/"], header a[href="/"]'
+        );
+        if (logoBtn) {
+          logoBtn.click();
+          return true;
+        }
+        if (window.history.length > 1) {
+          window.history.back();
+          return true;
+        }
+        window.location.href = "/feed/playlists";
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function installMobileSwipeToMinify() {
+    if (window.__rsSwipeMinifyInstalled) return;
+    if (!isMobileYouTube && !isYouTubeMusic) return;
+    window.__rsSwipeMinifyInstalled = true;
+
+    let startX = 0;
+    let startY = 0;
+    let startTime = 0;
+    let tracking = false;
+    let dragged = false;
+    let targetEl = null;
+
+    function isInsidePlayerSwipeZone(el) {
+      if (!el || !(el instanceof Element)) return false;
+      if (el.closest("#rawshuffle-bar, #rawshuffle-search-modal, #rawshuffle-settings-modal")) return false;
+      if (el.closest('input, textarea, select, [role="slider"], .ytp-progress-bar, .ytp-progress-bar-container, .player-controls-bottom, tp-yt-paper-slider, #progress-bar')) {
+        return false;
+      }
+      if (isYouTubeMusic) {
+        const playerPage = document.querySelector("ytmusic-player-page");
+        if (!playerPage || !playerPage.hasAttribute("player-page-open")) return false;
+        return Boolean(el.closest("ytmusic-player-page #main-panel, ytmusic-player, .song-media-controls"));
+      }
+      if (window.location.pathname !== "/watch") return false;
+      if (window.scrollY > 12) return false;
+      return Boolean(el.closest("#player, .player-container, #player-container-id, .html5-video-player, ytm-watch .player-size, video"));
+    }
+
+    function getVisualTarget() {
+      if (isYouTubeMusic) return document.querySelector("ytmusic-player-page");
+      return (
+        document.querySelector("#player-container-id") ||
+        document.querySelector(".player-container") ||
+        document.querySelector("#player")
+      );
+    }
+
+    function resetVisual(el) {
+      if (!el) return;
+      el.style.transition = "transform 0.18s ease-out";
+      el.style.transform = "";
+      setTimeout(() => {
+        if (el) el.style.transition = "";
+      }, 200);
+    }
+
+    document.addEventListener("touchstart", (e) => {
+      if (!e.touches || e.touches.length !== 1) return;
+      if (document.fullscreenElement || document.webkitFullscreenElement) return;
+      if (!isInsidePlayerSwipeZone(e.target)) return;
+      const t = e.touches[0];
+      startX = t.clientX;
+      startY = t.clientY;
+      startTime = Date.now();
+      tracking = true;
+      dragged = false;
+      targetEl = getVisualTarget();
+    }, { passive: true, capture: true });
+
+    document.addEventListener("touchmove", (e) => {
+      if (!tracking || !e.touches || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = t.clientX - startX;
+      const dy = t.clientY - startY;
+      if (!dragged) {
+        if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy)) {
+          tracking = false;
+          return;
+        }
+        if (dy < 16) return;
+        if (dy > Math.abs(dx) * 1.35) {
+          dragged = true;
+        }
+      }
+      if (dragged && targetEl) {
+        const clamped = Math.min(110, Math.max(0, dy * 0.55));
+        targetEl.style.transition = "none";
+        targetEl.style.transform = `translateY(${clamped}px)`;
+      }
+    }, { passive: true, capture: true });
+
+    const finishSwipe = (e) => {
+      if (!tracking) return;
+      const el = targetEl;
+      tracking = false;
+      targetEl = null;
+      if (!dragged) return;
+      dragged = false;
+
+      const t = (e.changedTouches && e.changedTouches[0]) || null;
+      const dy = t ? t.clientY - startY : 0;
+      const dx = t ? t.clientX - startX : 0;
+      const dt = Date.now() - startTime;
+      const triggered = dy >= 62 || (dy >= 40 && dt < 260 && dy > Math.abs(dx) * 1.4);
+
+      resetVisual(el);
+      if (triggered) {
+        minifyWatchPage();
+      }
+    };
+
+    document.addEventListener("touchend", finishSwipe, { passive: true, capture: true });
+    document.addEventListener("touchcancel", () => {
+      tracking = false;
+      dragged = false;
+      resetVisual(targetEl);
+      targetEl = null;
+    }, { passive: true, capture: true });
+  }
+
   window.__rawshuffleMobileControl = {
     openSearch: () => openPlaylistSearch(),
     openSettings: () => openStandaloneSettings(),
+    minifyWatchPage: () => minifyWatchPage(),
     toggle: () => toggleRawShuffle(),
     next: () => playNextRandomTrack(),
     prev: () => playPrevShuffledTrack(),
@@ -6887,6 +7043,7 @@
   };
 
 
+  installMobileSwipeToMinify();
   init();
 })();
 

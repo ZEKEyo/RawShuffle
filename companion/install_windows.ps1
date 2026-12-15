@@ -8,9 +8,9 @@ $SourceDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $InstallDir = Join-Path $env:LOCALAPPDATA "RawShuffle-Hotkeys"
 
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host "  RawShuffle: Windows Companion Setup (Hotkeys + Discord RPC)" -ForegroundColor Cyan
-Write-Host "  Enables custom keyboard & mouse hotkeys (Alt+F5..F8, Alt+Mouse4, MiddleClick)" -ForegroundColor Gray
-Write-Host "  anywhere on Windows (even while minimized or gaming)" -ForegroundColor Gray
+Write-Host "  RawShuffle: Windows Companion Setup" -ForegroundColor Cyan
+Write-Host "  Global Hotkeys + Discord Rich Presence + Taskbar Widget" -ForegroundColor Gray
+Write-Host "  Works across Chrome, Edge, Brave, Vivaldi, Opera, Firefox & Spotify Desktop" -ForegroundColor Gray
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -80,7 +80,9 @@ New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 
 $FilesToCopy = @(
     "rawshuffle_companion.py",
+    "taskbar_widget.py",
     "config.json",
+    "Start-Taskbar-Widget.bat",
     "Uninstall-Windows-Hotkeys.bat",
     "uninstall_windows.ps1",
     "README.md"
@@ -99,6 +101,14 @@ foreach ($f in $FilesToCopy) {
 $BatPath = Join-Path $InstallDir "run_companion.bat"
 $BatContent = "@echo off`r`n`"$PythonExe`" -I `"%~dp0rawshuffle_companion.py`"`r`n"
 Set-Content -Path $BatPath -Value $BatContent -Encoding ASCII
+
+# Write Start-Taskbar-Widget.bat for standalone Spotify Desktop use (no browser required)
+$PythonDir = Split-Path -Parent $PythonExe
+$PythonwExe = Join-Path $PythonDir "pythonw.exe"
+$GuiPython = if (Test-Path $PythonwExe) { $PythonwExe } else { $PythonExe }
+$StandaloneBatPath = Join-Path $InstallDir "Start-Taskbar-Widget.bat"
+$StandaloneBatContent = "@echo off`r`nstart `"`" `"$GuiPython`" -I `"%~dp0rawshuffle_companion.py`" --standalone`r`n"
+Set-Content -Path $StandaloneBatPath -Value $StandaloneBatContent -Encoding ASCII
 
 # 1. Register Firefox Native Messaging Host (fixed extension ID - automatic)
 $FirefoxManifestPath = Join-Path $InstallDir "com.rawshuffle.companion.firefox.json"
@@ -148,9 +158,12 @@ if ($ChromeExtensionId) {
     Set-Content -Path $ChromeManifestPath -Value $ChromeManifest -Encoding UTF8
 
     $ChromiumTargets = @(
-        @{ Name = "Chrome"; Path = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$HostName" },
-        @{ Name = "Edge";   Path = "HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\$HostName" },
-        @{ Name = "Brave";  Path = "HKCU:\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\$HostName" }
+        @{ Name = "Chrome";   Path = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$HostName" },
+        @{ Name = "Edge";     Path = "HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\$HostName" },
+        @{ Name = "Brave";    Path = "HKCU:\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\$HostName" },
+        @{ Name = "Vivaldi";  Path = "HKCU:\Software\Vivaldi\NativeMessagingHosts\$HostName" },
+        @{ Name = "Opera";    Path = "HKCU:\Software\Opera Software\Opera Stable\NativeMessagingHosts\$HostName" },
+        @{ Name = "Chromium"; Path = "HKCU:\Software\Chromium\NativeMessagingHosts\$HostName" }
     )
 
     foreach ($target in $ChromiumTargets) {
@@ -168,6 +181,6 @@ Write-Host "  (You can now safely delete the unzipped Downloads folder.)" -Foreg
 Write-Host ""
 Write-Host "  Next step:" -ForegroundColor Green
 Write-Host "  1. Click the RawShuffle icon in your browser toolbar." -ForegroundColor White
-Write-Host "  2. Turn ON 'Windows Background Hotkeys' and/or 'Discord Rich Presence'." -ForegroundColor White
-Write-Host "  3. Try Alt+F5..F8 or click Edit Keybinds to record any keyboard + mouse combo!" -ForegroundColor White
+Write-Host "  2. Turn ON 'Windows Background Hotkeys', 'Discord Rich Presence', and/or 'Windows Taskbar Widget'." -ForegroundColor White
+Write-Host "  3. Using Spotify Desktop without a browser open? Run Start-Taskbar-Widget.bat in $InstallDir." -ForegroundColor White
 Write-Host "============================================================" -ForegroundColor Green

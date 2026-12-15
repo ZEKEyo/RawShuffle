@@ -1,6 +1,6 @@
-# RawShuffle — Windows Companion (Background Hotkeys + Discord Rich Presence)
+# RawShuffle — Windows Companion (Hotkeys + Discord Rich Presence + Taskbar Widget)
 
-Want to press **almost any combination of keyboard keys and mouse buttons** (like **`Alt+F5`–`F8`**, **`Alt+Mouse4`**, **`Ctrl+Mouse5`**, **`MiddleClick`**, **`Mouse4+Mouse5`**, **`Shift+RightClick`**, **`Numpad+`**, or **`F9`**) to control YouTube, YouTube Music, or Spotify Web even when your browser is minimized or you're playing a full-screen game? This tiny optional helper makes that work on **Chrome, Edge, Brave, and Firefox**.
+Want global keyboard & mouse hotkeys, local Discord Rich Presence, or a clean **Windows Taskbar Now-Playing Widget** across **Chrome, Edge, Brave, Vivaldi, Opera, Firefox, and Spotify Desktop**? This tiny, dependency-free Python helper enables all three—completely modular and opt-in.
 
 ## Why Can't This Just Run Inside the Extension?
 Browser extensions live inside a strict security sandbox and cannot listen to your keyboard or mouse outside the browser unless the browser explicitly allows it:
@@ -16,8 +16,15 @@ Browser extensions live inside a strict security sandbox and cannot listen to yo
 
 ## Easy 3-Step Setup (Takes 30 Seconds)
 1. **Unzip** this folder anywhere (even in Downloads).
-2. **Double-click `Install-Windows-Hotkeys.bat`** and follow the quick prompt. *(No Administrator password required.)* It automatically registers Chrome, Edge, Brave, and Firefox and copies itself cleanly into `%LOCALAPPDATA%\RawShuffle-Hotkeys`, so you can safely delete the unzipped Downloads folder afterward.
-3. Open your browser, click the **RawShuffle** toolbar icon, and flip **Windows Background Hotkeys** **ON**.
+2. **Double-click `Install-Windows-Hotkeys.bat`** and follow the quick prompt. *(No Administrator password required.)* It automatically registers Chrome, Edge, Brave, Vivaldi, Opera, Chromium, and Firefox and copies itself cleanly into `%LOCALAPPDATA%\RawShuffle-Hotkeys`, so you can safely delete the unzipped Downloads folder afterward.
+3. Open your browser, click the **RawShuffle** toolbar icon, and turn ON any combination of **Windows Background Hotkeys**, **Windows Taskbar Widget**, or **Discord Rich Presence**.
+
+### Optional Windows Taskbar Now-Playing Widget
+Turn on **Show Now-Playing Widget on Taskbar** inside the RawShuffle popup for a clean, non-distracting Windows 11-styled taskbar pill that matches Windows Dark/Light mode:
+- Displays track name, live elapsed/total time, razor-thin progress bar, and compact **Search (`⌕`), Previous (`⏮`), Play/Pause (`⏸`/`▶`), Next (`⏭`), Refresh (`↻`), and Settings (`⚙`)** buttons.
+- **Exact tab & app auto-hide:** Automatically hides when you are looking at the exact browser tab playing audio, when Spotify Desktop is focused, or during fullscreen games/videos.
+- **Compact Mode & drag-to-position:** Drag horizontally along the taskbar to place it anywhere, toggle **Compact Mode** for tighter taskbars, or click **Turn Off Taskbar Widget** in the widget's `⚙` menu (syncs directly with extension settings).
+- **Spotify Desktop (`RawShuffle-Spicetify`) support:** Syncs automatically over localhost-only `127.0.0.1:41937` when a browser companion is running—or run `Start-Taskbar-Widget.bat` inside `%LOCALAPPDATA%\RawShuffle-Hotkeys` to use it with Spotify Desktop without a browser open.
 
 ### Optional Discord Rich Presence (YouTube & YouTube Music)
 Turn on **Discord Rich Presence** inside the RawShuffle popup to display **Listening to YouTube** or **Listening to YouTube Music** on your Discord profile with live progress bar, a tucked-away `via RawShuffle` corner icon, a live-updating (25s) **Listen Along** button, strict **Music Only Mode** (hides podcasts, gaming clips, reactions & non-music videos even in playlists), and **Games Take Priority**. Runs 100% locally over Discord's official IPC pipe (`\\.\pipe\discord-ipc-*`) with zero Discord login—and works completely independently even if **Windows Background Hotkeys** is turned OFF.

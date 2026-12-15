@@ -1706,6 +1706,13 @@
       case "open-search":
         openPlaylistSearch();
         break;
+      case "refresh-playlist": {
+        const col = currentCollection || parseCollectionFromUrl();
+        if (col) {
+          indexFullCollection(col, true);
+        }
+        break;
+      }
       case "reset-bar-position":
         resetBarPosition(true);
         break;
@@ -1739,12 +1746,45 @@
         if (col && !playlistTracks.length) indexFullCollection(col, false);
       }
       renderUI();
+      reportSpotifyTaskbarWidget(true);
       sendResponse({ ok: true });
       return;
     }
 
     if (msg?.type === "RAWSHUFFLE_COMMAND") {
       runSpotifyControlCommand(msg.command);
+      sendResponse({ ok: true });
+      return;
+    }
+
+    if (msg?.type === "GET_PLAYLIST_TRACKS") {
+      const tracks = playlistTracks.map((t, i) => ({
+        index: i,
+        id: t.trackId || t.uri || "",
+        title: t.title || "Untitled",
+        artist: t.artist || "",
+        duration: t.durationText || ""
+      }));
+      sendResponse({ tracks });
+      return;
+    }
+
+    if (msg?.type === "RAWSHUFFLE_PLAY_TRACK") {
+      let targetIdx = typeof msg.index === "number" ? msg.index : -1;
+      if ((targetIdx < 0 || targetIdx >= playlistTracks.length) && msg.trackId) {
+        targetIdx = playlistTracks.findIndex((t) => t.trackId === msg.trackId || t.uri === msg.trackId);
+      }
+      const chosen = targetIdx >= 0 ? playlistTracks[targetIdx] : null;
+      if (chosen) {
+        syncManualTrackToHistory();
+        const curIdx = getCurrentTrackIndex();
+        if (curIdx >= 0 && historyStack.length === 0) {
+          recordTrackInHistory(curIdx, false);
+        }
+        jumpToTrack(chosen, targetIdx).then((ok) => {
+          if (ok) recordTrackInHistory(targetIdx, false);
+        });
+      }
       sendResponse({ ok: true });
       return;
     }
@@ -1796,6 +1836,62 @@
     });
   }
 
+  let lastSpTaskbarSig = "";
+  let lastSpTaskbarAt = 0;
+
+  function reportSpotifyTaskbarWidget(force = false) {
+    if (!settings.taskbarWidgetEnabled || !settings.spotifyEnabled) return;
+    try {
+      const np = getNowPlayingInfo();
+      const title = np.title || "";
+      if (!title) {
+        if (lastSpTaskbarSig !== "IDLE" || force) {
+          lastSpTaskbarSig = "IDLE";
+          lastSpTaskbarAt = Date.now();
+          api.runtime.sendMessage({ type: "TASKBAR_HEARTBEAT", payload: null }).catch(() => {});
+        }
+        return;
+      }
+      const ppBtn = document.querySelector('button[data-testid="control-button-playpause"]');
+      const ppLabel = (ppBtn?.getAttribute("aria-label") || "").toLowerCase();
+      const paused = ppLabel ? ppLabel.includes("play") && !ppLabel.includes("pause") : !np.isPlaying;
+      const curTime = Number.isFinite(np.positionSec) ? np.positionSec : 0;
+      const duration = Number.isFinite(np.durationSec) ? np.durationSec : 0;
+
+      const sig = `spotify|${np.trackId || title}|${title}|${np.artist || ""}|${paused ? 1 : 0}|${settings.enabled ? 1 : 0}|${playlistTracks.length}`;
+      const now = Date.now();
+      if (!force && sig === lastSpTaskbarSig && now - lastSpTaskbarAt < 4500) {
+        return;
+      }
+      lastSpTaskbarSig = sig;
+      lastSpTaskbarAt = now;
+
+      api.runtime
+        .sendMessage({
+          type: "TASKBAR_HEARTBEAT",
+          payload: {
+            platform: "spotify",
+            title,
+            artist: np.artist || "",
+            trackId: np.trackId || "",
+            currentTime: curTime,
+            duration,
+            paused,
+            isLive: false,
+            enabled: Boolean(settings.enabled),
+            playlistCount: playlistTracks.length
+          }
+        })
+        .catch(() => {});
+    } catch (_) {}
+  }
+
+  window.addEventListener("beforeunload", () => {
+    if (settings.taskbarWidgetEnabled) {
+      api.runtime.sendMessage({ type: "TASKBAR_HEARTBEAT", payload: null }).catch(() => {});
+    }
+  });
+
   async function init() {
     try {
       const localAll = await api.storage.local.get(null);
@@ -1827,6 +1923,7 @@
       }
       tickPlaybackMonitor();
       syncSpotifyPlayPauseIcon();
+      reportSpotifyTaskbarWidget(false);
     }, 500);
   }
 

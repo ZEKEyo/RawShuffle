@@ -37,6 +37,7 @@ static id gLastWatchTransition = nil;
 // Read-only ordered playlist state
 static NSString *gCurrentPlaylistID = nil;
 static NSMutableArray<NSString *> *gFullVideoIDs = nil;
+static NSMutableDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *gTrackMetaByVid = nil;
 static NSMutableDictionary<NSString *, NSNumber *> *gPanelSlotByVid = nil;
 static NSMutableDictionary<NSString *, id> *gPanelNavEndpointByVid = nil;
 static NSMutableArray<NSString *> *gPanelVideoIDs = nil;
@@ -65,6 +66,7 @@ static void rs_yt_init_globals(void) {
     dispatch_once(&onceToken, ^{
         gStateLock = [[NSObject alloc] init];
         gFullVideoIDs = [NSMutableArray array];
+        gTrackMetaByVid = [NSMutableDictionary dictionary];
         gPanelSlotByVid = [NSMutableDictionary dictionary];
         gPanelNavEndpointByVid = [NSMutableDictionary dictionary];
         gPanelVideoIDs = [NSMutableArray array];
@@ -446,7 +448,7 @@ static void rs_yt_update_label_preserving_attrs(UILabel *label, NSString *newStr
 static void rs_yt_walk_views_for_header_counter(UIView *view, NSUInteger realTotal, NSInteger realPos, int depth) {
     if (!view || view.hidden || view.alpha < 0.01 || depth > 22) return;
     // Skip our own floating pill
-    if (view == [RawShuffleHUD shared].pillButton) return;
+    if ([[RawShuffleHUD shared] isHUDView:view]) return;
 
     if ([view isKindOfClass:[UILabel class]]) {
         UILabel *lbl = (UILabel *)view;
@@ -611,6 +613,62 @@ static BOOL rs_is_valid_yt_vid(id _Nullable obj) {
     return YES;
 }
 
+static NSString *rs_json_text(id _Nullable obj) {
+    if (!obj) return @"";
+    if ([obj isKindOfClass:[NSString class]]) return [(NSString *)obj stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if ([obj isKindOfClass:[NSDictionary class]]) {
+        NSDictionary *d = (NSDictionary *)obj;
+        if ([d[@"simpleText"] isKindOfClass:[NSString class]]) return d[@"simpleText"];
+        if ([d[@"content"] isKindOfClass:[NSString class]]) return d[@"content"];
+        if ([d[@"runs"] isKindOfClass:[NSArray class]]) {
+            NSMutableString *sb = [NSMutableString string];
+            for (id run in (NSArray *)d[@"runs"]) {
+                if ([run isKindOfClass:[NSDictionary class]] && [run[@"text"] isKindOfClass:[NSString class]]) {
+                    [sb appendString:run[@"text"]];
+                }
+            }
+            return [sb stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        }
+    }
+    return @"";
+}
+
+static NSString *rs_proto_text(id _Nullable obj) {
+    if (!obj) return @"";
+    if ([obj isKindOfClass:[NSString class]]) return (NSString *)obj;
+    if ([obj isKindOfClass:[NSAttributedString class]]) return [(NSAttributedString *)obj string] ?: @"";
+    id simple = rs_safe_obj_getter(obj, @"simpleText");
+    if ([simple isKindOfClass:[NSString class]] && [(NSString *)simple length] > 0) return (NSString *)simple;
+    id runs = rs_safe_obj_getter(obj, @"runsArray") ?: rs_safe_obj_getter(obj, @"runs");
+    if ([runs isKindOfClass:[NSArray class]] && [(NSArray *)runs count] > 0) {
+        NSMutableString *sb = [NSMutableString string];
+        for (id r in (NSArray *)runs) {
+            id t = rs_safe_obj_getter(r, @"text");
+            if ([t isKindOfClass:[NSString class]]) [sb appendString:(NSString *)t];
+        }
+        if (sb.length > 0) return [sb stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    }
+    id str = rs_safe_obj_getter(obj, @"stringWithFormat") ?: rs_safe_obj_getter(obj, @"string");
+    if ([str isKindOfClass:[NSString class]]) return (NSString *)str;
+    return @"";
+}
+
+static void rs_store_track_meta(NSString * _Nullable vid, NSString * _Nullable title, NSString * _Nullable artist, NSString * _Nullable duration) {
+    if (!rs_is_valid_yt_vid(vid)) return;
+    NSString *t = [title stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
+    NSString *a = [artist stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
+    NSString *d = [duration stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
+    if (!t.length && !a.length && !d.length) return;
+    @synchronized(gStateLock) {
+        NSDictionary<NSString *, NSString *> *existing = gTrackMetaByVid[vid];
+        NSMutableDictionary<NSString *, NSString *> *merged = existing ? [existing mutableCopy] : [NSMutableDictionary dictionary];
+        if (t.length > 0 && (!merged[@"title"].length || t.length > merged[@"title"].length)) merged[@"title"] = t;
+        if (a.length > 0 && !merged[@"artist"].length) merged[@"artist"] = a;
+        if (d.length > 0 && !merged[@"duration"].length) merged[@"duration"] = d;
+        gTrackMetaByVid[vid] = [merged copy];
+    }
+}
+
 static void rs_add_unique_vid(NSString *vid, NSMutableArray<NSString *> *vidsOut, NSMutableSet<NSString *> *seenVids) {
     if (!rs_is_valid_yt_vid(vid)) return;
     if (![seenVids containsObject:vid]) {
@@ -648,13 +706,43 @@ static void rs_extract_browse_items_and_tokens(id node,
     for (NSString *rKey in @[@"playlistVideoRenderer", @"playlistPanelVideoRenderer", @"compactVideoRenderer", @"videoWithContextRenderer", @"gridVideoRenderer"]) {
         NSDictionary *r = dict[rKey];
         if ([r isKindOfClass:[NSDictionary class]]) {
-            rs_add_unique_vid(r[@"videoId"], vidsOut, seenVids);
+            NSString *vid = r[@"videoId"];
+            rs_add_unique_vid(vid, vidsOut, seenVids);
+            if (rs_is_valid_yt_vid(vid)) {
+                NSString *title = rs_json_text(r[@"title"]);
+                if (!title.length) title = rs_json_text(r[@"headline"]);
+                NSString *artist = rs_json_text(r[@"shortBylineText"]);
+                if (!artist.length) artist = rs_json_text(r[@"longBylineText"]);
+                if (!artist.length) artist = rs_json_text(r[@"ownerText"]);
+                NSString *dur = rs_json_text(r[@"lengthText"]);
+                rs_store_track_meta(vid, title, artist, dur);
+            }
         }
     }
 
     NSDictionary *lv = dict[@"lockupViewModel"];
     if ([lv isKindOfClass:[NSDictionary class]]) {
-        rs_add_unique_vid(lv[@"contentId"], vidsOut, seenVids);
+        NSString *vid = lv[@"contentId"];
+        rs_add_unique_vid(vid, vidsOut, seenVids);
+        if (rs_is_valid_yt_vid(vid)) {
+            NSDictionary *meta = lv[@"metadata"];
+            NSDictionary *lmeta = [meta isKindOfClass:[NSDictionary class]] ? meta[@"lockupMetadataViewModel"] : nil;
+            if ([lmeta isKindOfClass:[NSDictionary class]]) {
+                NSString *title = rs_json_text(lmeta[@"title"]);
+                NSString *artist = @"";
+                NSDictionary *cmeta = lmeta[@"metadata"];
+                NSDictionary *cmvm = [cmeta isKindOfClass:[NSDictionary class]] ? cmeta[@"contentMetadataViewModel"] : nil;
+                NSArray *rows = [cmvm isKindOfClass:[NSDictionary class]] ? cmvm[@"metadataRows"] : nil;
+                if ([rows isKindOfClass:[NSArray class]] && rows.count > 0) {
+                    NSDictionary *row0 = [rows[0] isKindOfClass:[NSDictionary class]] ? rows[0] : nil;
+                    NSArray *parts = row0 ? row0[@"metadataParts"] : nil;
+                    if ([parts isKindOfClass:[NSArray class]] && parts.count > 0 && [parts[0] isKindOfClass:[NSDictionary class]]) {
+                        artist = rs_json_text(parts[0][@"text"]);
+                    }
+                }
+                rs_store_track_meta(vid, title, artist, @"");
+            }
+        }
     }
 
     NSDictionary *we = dict[@"watchEndpoint"];
@@ -969,6 +1057,12 @@ static void rs_yt_observe_playlist_panel(id _Nullable panelObj, NSString *source
 
         [panelVids addObject:vid];
         slotMap[vid] = @(i);
+
+        NSString *pTitle = rs_proto_text(rs_safe_obj_getter(v, @"title"));
+        NSString *pArtist = rs_proto_text(rs_safe_obj_getter(v, @"shortBylineText"));
+        if (!pArtist.length) pArtist = rs_proto_text(rs_safe_obj_getter(v, @"longBylineText"));
+        NSString *pDur = rs_proto_text(rs_safe_obj_getter(v, @"lengthText"));
+        rs_store_track_meta(vid, pTitle, pArtist, pDur);
 
         id navCmd = rs_safe_obj_getter(v, @"navigationEndpoint");
         if (navCmd && rs_yt_cmd_video_id(navCmd).length == 11) {
@@ -1774,7 +1868,7 @@ static NSString *rs_build_youtube_diagnostics(void) {
     }
 
     NSMutableString *out = [NSMutableString string];
-    [out appendFormat:@"=== RawShuffleYT v1.2.13 (0:00 Start + Engagement Header Sync) Diagnostics ===\n"];
+    [out appendFormat:@"=== RawShuffleYT v1.7.0 (Playlist Search + 0:00 Start + Header Sync) Diagnostics ===\n"];
     [out appendFormat:@"App: %@ (v%@)\n", bid, ver];
     [out appendFormat:@"Enabled: %@ | ReduceRepeats: %@ | Random Jumps: %lu\n",
      s.enabled ? @"YES" : @"NO", s.reduceRepeats ? @"YES" : @"NO", (unsigned long)s.shuffleCount];
@@ -1840,6 +1934,45 @@ static void RawShuffleYTInit(void) {
             };
             hud.onJumpPrev = ^BOOL{
                 return rs_yt_jump_prev();
+            };
+            hud.tracksProvider = ^NSArray<RawShuffleSearchTrack *> *{
+                NSMutableArray<RawShuffleSearchTrack *> *list = [NSMutableArray array];
+                @synchronized(gStateLock) {
+                    for (NSUInteger i = 0; i < gFullVideoIDs.count; i++) {
+                        NSString *vid = gFullVideoIDs[i];
+                        NSDictionary<NSString *, NSString *> *meta = gTrackMetaByVid[vid];
+                        RawShuffleSearchTrack *tr = [[RawShuffleSearchTrack alloc] init];
+                        tr.index = (NSInteger)i;
+                        tr.identifier = vid;
+                        tr.title = meta[@"title"].length > 0 ? meta[@"title"] : vid;
+                        tr.subtitle = meta[@"artist"] ?: @"";
+                        tr.durationText = meta[@"duration"] ?: @"";
+                        [list addObject:tr];
+                    }
+                }
+                return [list copy];
+            };
+            hud.currentTrackIdProvider = ^NSString * _Nullable {
+                @synchronized(gStateLock) {
+                    if (gCurrentVideoPos >= 0 && (NSUInteger)gCurrentVideoPos < gFullVideoIDs.count) {
+                        return gFullVideoIDs[(NSUInteger)gCurrentVideoPos];
+                    }
+                }
+                return nil;
+            };
+            hud.onSelectTrack = ^BOOL(RawShuffleSearchTrack *track) {
+                if (!track) return NO;
+                return rs_yt_jump_to_video_pos(track.index, YES);
+            };
+            hud.onRefreshTracks = ^{
+                NSString *pid = nil;
+                @synchronized(gStateLock) {
+                    pid = [gCurrentPlaylistID copy];
+                    gFullIndexedPlaylistID = nil;
+                }
+                if (pid.length > 0) {
+                    rs_yt_start_full_playlist_index(pid);
+                }
             };
             [hud installWithAppTag:@"YouTube" diagnosticsBuilder:^NSString *{
                 return rs_build_youtube_diagnostics();

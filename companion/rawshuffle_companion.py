@@ -14,6 +14,7 @@ RawShuffle Windows Companion (Background Hotkeys + Discord Rich Presence)
 """
 import ctypes
 from ctypes import wintypes
+import importlib.util
 import json
 import os
 import re
@@ -934,7 +935,81 @@ def save_config(cfg):
             pass
 
 
+def load_taskbar_module():
+    """Loads companion/taskbar_widget.py safely even under Python isolated mode (-I)."""
+    try:
+        mod_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "taskbar_widget.py")
+        if not os.path.isfile(mod_path):
+            return None
+        spec = importlib.util.spec_from_file_location("rawshuffle_taskbar_widget", mod_path)
+        if not spec or not spec.loader:
+            return None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:
+        return None
+
+
+def run_standalone_taskbar():
+    """Standalone mode for Spotify Desktop (Spicetify) users when no browser is open."""
+    if sys.platform != "win32":
+        return
+    tb_mod = load_taskbar_module()
+    if not tb_mod:
+        return
+    cfg = load_config()
+    stop_event = threading.Event()
+
+    def on_save_prefs(prefs):
+        with config_lock:
+            cfg["taskbar_hide_on_playing_tab"] = bool(prefs.get("hide_on_playing_tab", True))
+            cfg["taskbar_hide_in_fullscreen"] = bool(prefs.get("hide_in_fullscreen", True))
+            cfg["taskbar_show_elapsed_time"] = bool(prefs.get("show_elapsed_time", True))
+            cfg["taskbar_compact_mode"] = bool(prefs.get("compact_mode", False))
+            if prefs.get("x_offset_from_right") is None:
+                cfg.pop("taskbar_x_offset", None)
+            else:
+                cfg["taskbar_x_offset"] = int(prefs["x_offset_from_right"])
+            save_config(cfg)
+
+    hub_state = tb_mod.TaskbarHubState(on_local_command=None, on_prefs_changed=on_save_prefs)
+    hub_state.configure(
+        enabled=True,
+        standalone_mode=True,
+        hide_on_playing_tab=bool(cfg.get("taskbar_hide_on_playing_tab", True)),
+        hide_in_fullscreen=bool(cfg.get("taskbar_hide_in_fullscreen", True)),
+        show_elapsed_time=bool(cfg.get("taskbar_show_elapsed_time", True)),
+        compact_mode=bool(cfg.get("taskbar_compact_mode", False)),
+        x_offset_from_right=cfg.get("taskbar_x_offset"),
+    )
+    server = tb_mod.try_start_hub_server(hub_state)
+    if server is None:
+        # Another RawShuffle Companion hub is already running -- ensure its widget is enabled and exit cleanly.
+        tb_mod.hub_http_post("/api/configure", {"enabled": True})
+        return
+
+    widget = tb_mod.TaskbarWidgetUI(hub_state, stop_event, on_save_prefs=on_save_prefs)
+    widget.start()
+    try:
+        while not stop_event.is_set():
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop_event.set()
+        try:
+            server.shutdown()
+            server.server_close()
+        except Exception:
+            pass
+
+
 def main():
+    if "--standalone" in sys.argv:
+        run_standalone_taskbar()
+        return
+
     if sys.platform != "win32":
         send_native_message({"type": "error", "message": "Windows only"})
         return
@@ -949,6 +1024,23 @@ def main():
     discord_game_priority = True
     discord_yt_app_id = sanitize_app_id(cfg.get("discord_yt_app_id") or DEFAULT_YT_APP_ID)
     discord_ytm_app_id = sanitize_app_id(cfg.get("discord_ytm_app_id") or DEFAULT_YTM_APP_ID)
+    taskbar_enabled = False
+    taskbar_hide_on_tab = bool(cfg.get("taskbar_hide_on_playing_tab", True))
+    taskbar_hide_fullscreen = bool(cfg.get("taskbar_hide_in_fullscreen", True))
+    taskbar_show_elapsed = bool(cfg.get("taskbar_show_elapsed_time", True))
+    taskbar_compact_mode = bool(cfg.get("taskbar_compact_mode", False))
+
+    tb_mod = load_taskbar_module()
+    browser_source_id = f"browser-{uuid.uuid4().hex[:10]}"
+    tb_lock = threading.Lock()
+    tb_runtime = {
+        "hub_state": None,
+        "hub_server": None,
+        "widget": None,
+        "is_primary": False,
+        "peer_active": False,
+    }
+    tb_peer_wake = threading.Event()
 
     polled_bindings = []  # [{"action": str, "parsed": dict}]
     poll_lock = threading.Lock()
@@ -1281,19 +1373,163 @@ def main():
                 if discord_state["showing"]:
                     _apply_discord_state_locked(force_send=False)
 
+    def on_taskbar_local_command(cmd_obj):
+        if not isinstance(cmd_obj, dict):
+            return
+        msg_out = {
+            "type": "taskbar-command",
+            "command": cmd_obj.get("command", ""),
+        }
+        for extra_k in (
+            "index", "trackId",
+            "hideOnPlayingTab", "hideInFullscreen", "showElapsedTime", "compactMode",
+        ):
+            if extra_k in cmd_obj:
+                msg_out[extra_k] = cmd_obj[extra_k]
+        send_native_message(msg_out)
+
+    def on_taskbar_save_prefs(prefs):
+        with config_lock:
+            cfg["taskbar_hide_on_playing_tab"] = bool(prefs.get("hide_on_playing_tab", True))
+            cfg["taskbar_hide_in_fullscreen"] = bool(prefs.get("hide_in_fullscreen", True))
+            cfg["taskbar_show_elapsed_time"] = bool(prefs.get("show_elapsed_time", True))
+            cfg["taskbar_compact_mode"] = bool(prefs.get("compact_mode", False))
+            if prefs.get("x_offset_from_right") is None:
+                cfg.pop("taskbar_x_offset", None)
+            else:
+                cfg["taskbar_x_offset"] = int(prefs["x_offset_from_right"])
+            save_config(cfg)
+
+    def ensure_taskbar_hub_started():
+        if not tb_mod:
+            return
+        with tb_lock:
+            if tb_runtime["is_primary"] and tb_runtime["hub_state"] is not None:
+                tb_runtime["hub_state"].configure(
+                    enabled=taskbar_enabled,
+                    hide_on_playing_tab=taskbar_hide_on_tab,
+                    hide_in_fullscreen=taskbar_hide_fullscreen,
+                    show_elapsed_time=taskbar_show_elapsed,
+                    compact_mode=taskbar_compact_mode,
+                )
+                return
+            hub_state = tb_mod.TaskbarHubState(
+                on_local_command=on_taskbar_local_command,
+                on_prefs_changed=on_taskbar_save_prefs,
+            )
+            hub_state.configure(
+                enabled=taskbar_enabled,
+                hide_on_playing_tab=taskbar_hide_on_tab,
+                hide_in_fullscreen=taskbar_hide_fullscreen,
+                show_elapsed_time=taskbar_show_elapsed,
+                compact_mode=taskbar_compact_mode,
+                x_offset_from_right=cfg.get("taskbar_x_offset"),
+            )
+            srv = tb_mod.try_start_hub_server(hub_state)
+            if srv is not None:
+                widget = tb_mod.TaskbarWidgetUI(hub_state, stop_event, on_save_prefs=on_taskbar_save_prefs)
+                widget.start()
+                tb_runtime["hub_state"] = hub_state
+                tb_runtime["hub_server"] = srv
+                tb_runtime["widget"] = widget
+                tb_runtime["is_primary"] = True
+                tb_runtime["peer_active"] = False
+            else:
+                tb_runtime["is_primary"] = False
+                tb_runtime["peer_active"] = True
+                tb_peer_wake.set()
+        if tb_runtime["peer_active"]:
+            tb_mod.hub_http_post("/api/configure", {
+                "enabled": taskbar_enabled,
+                "hide_on_playing_tab": taskbar_hide_on_tab,
+                "hide_in_fullscreen": taskbar_hide_fullscreen,
+                "show_elapsed_time": taskbar_show_elapsed,
+                "compact_mode": taskbar_compact_mode,
+            })
+
+    def handle_taskbar_state(state_obj):
+        if not tb_mod or not taskbar_enabled:
+            return
+        ensure_taskbar_hub_started()
+        if not isinstance(state_obj, dict) or not state_obj.get("title"):
+            handle_taskbar_clear()
+            return
+        with tb_lock:
+            is_prim = tb_runtime["is_primary"]
+            hub = tb_runtime["hub_state"]
+        if is_prim and hub is not None:
+            hub.update_source(browser_source_id, state_obj, is_local=True)
+        else:
+            payload = dict(state_obj)
+            payload["sourceId"] = browser_source_id
+            resp = tb_mod.hub_http_post("/api/state", payload)
+            if resp and isinstance(resp.get("commands"), list):
+                for cmd in resp["commands"]:
+                    on_taskbar_local_command(cmd)
+            elif resp is None:
+                # Primary hub may have exited -- promote ourselves on next tick!
+                with tb_lock:
+                    tb_runtime["peer_active"] = False
+                ensure_taskbar_hub_started()
+
+    def handle_taskbar_clear():
+        if not tb_mod:
+            return
+        with tb_lock:
+            is_prim = tb_runtime["is_primary"]
+            hub = tb_runtime["hub_state"]
+            peer = tb_runtime["peer_active"]
+        if is_prim and hub is not None:
+            hub.clear_source(browser_source_id)
+        elif peer:
+            tb_mod.hub_http_post("/api/clear", {"sourceId": browser_source_id})
+
+    def handle_taskbar_tracks(tracks):
+        if not tb_mod or not isinstance(tracks, list):
+            return
+        with tb_lock:
+            is_prim = tb_runtime["is_primary"]
+            hub = tb_runtime["hub_state"]
+            peer = tb_runtime["peer_active"]
+        if is_prim and hub is not None:
+            hub.set_tracks(browser_source_id, tracks)
+        elif peer:
+            tb_mod.hub_http_post("/api/tracks", {"sourceId": browser_source_id, "tracks": tracks})
+
+    def taskbar_peer_poll_loop():
+        """When another RawShuffle companion owns the taskbar hub, poll commands for this browser."""
+        while not stop_event.is_set():
+            if not tb_peer_wake.wait(timeout=1.0):
+                continue
+            if stop_event.is_set():
+                break
+            with tb_lock:
+                peer = tb_runtime["peer_active"]
+            if not peer or not taskbar_enabled or not tb_mod:
+                tb_peer_wake.clear()
+                continue
+            resp = tb_mod.hub_http_get(f"/api/commands?sourceId={urllib.parse.quote(browser_source_id)}")
+            if resp and isinstance(resp.get("commands"), list):
+                for cmd in resp["commands"]:
+                    on_taskbar_local_command(cmd)
+            time.sleep(0.25)
+
     threading.Thread(target=poll_loop, daemon=True).start()
     threading.Thread(target=game_priority_watch_loop, daemon=True).start()
     threading.Thread(target=listen_along_refresh_loop, daemon=True).start()
+    threading.Thread(target=taskbar_peer_poll_loop, daemon=True).start()
     send_native_message({
         "type": "status",
         "connected": True,
         "hotkeysEnabled": hotkeys_enabled,
         "discordEnabled": discord_enabled,
+        "taskbarEnabled": taskbar_enabled,
         "hotkeys": {a: cfg.get(a, "") for a in ACTION_IDS.values()}
     })
 
     def stdin_loop():
         nonlocal hotkeys_enabled, discord_enabled, discord_game_priority, discord_yt_app_id, discord_ytm_app_id
+        nonlocal taskbar_enabled, taskbar_hide_on_tab, taskbar_hide_fullscreen, taskbar_show_elapsed, taskbar_compact_mode
         while True:
             try:
                 msg = read_native_message()
@@ -1320,7 +1556,30 @@ def main():
                             if "ytmAppId" in drpc:
                                 discord_ytm_app_id = sanitize_app_id(drpc.get("ytmAppId")) or sanitize_app_id(DEFAULT_YTM_APP_ID)
                                 cfg["discord_ytm_app_id"] = discord_ytm_app_id
+                        if isinstance(msg.get("taskbarWidget"), dict):
+                            tbw = msg["taskbarWidget"]
+                            taskbar_enabled = bool(tbw.get("enabled", False))
+                            if "hideOnPlayingTab" in tbw:
+                                taskbar_hide_on_tab = bool(tbw.get("hideOnPlayingTab", True))
+                                cfg["taskbar_hide_on_playing_tab"] = taskbar_hide_on_tab
+                            if "hideInFullscreen" in tbw:
+                                taskbar_hide_fullscreen = bool(tbw.get("hideInFullscreen", True))
+                                cfg["taskbar_hide_in_fullscreen"] = taskbar_hide_fullscreen
+                            if "showElapsedTime" in tbw:
+                                taskbar_show_elapsed = bool(tbw.get("showElapsedTime", True))
+                                cfg["taskbar_show_elapsed_time"] = taskbar_show_elapsed
+                            if "compactMode" in tbw:
+                                taskbar_compact_mode = bool(tbw.get("compactMode", False))
+                                cfg["taskbar_compact_mode"] = taskbar_compact_mode
                         save_config(cfg)
+
+                    if taskbar_enabled:
+                        ensure_taskbar_hub_started()
+                    else:
+                        handle_taskbar_clear()
+                        with tb_lock:
+                            if tb_runtime["is_primary"] and tb_runtime["hub_state"] is not None:
+                                tb_runtime["hub_state"].configure(enabled=False)
 
                     with discord_lock:
                         if not discord_enabled:
@@ -1364,12 +1623,37 @@ def main():
                 elif mtype == "discord-clear":
                     handle_discord_update(None)
 
+                elif mtype == "taskbar-update":
+                    handle_taskbar_state(msg.get("state"))
+
+                elif mtype == "taskbar-clear":
+                    handle_taskbar_clear()
+
+                elif mtype == "taskbar-tracks":
+                    handle_taskbar_tracks(msg.get("tracks"))
+
             except Exception:
                 break
+        handle_taskbar_clear()
         stop_event.set()
         poll_wake_event.set()
         game_watch_wake.set()
         listen_along_wake.set()
+        tb_peer_wake.set()
+        with tb_lock:
+            widget = tb_runtime.get("widget")
+            srv = tb_runtime.get("hub_server")
+        if widget is not None:
+            try:
+                widget.stop(timeout=1.2)
+            except Exception:
+                pass
+        if srv is not None:
+            try:
+                srv.shutdown()
+                srv.server_close()
+            except Exception:
+                pass
         with discord_lock:
             discord_client.clear_activity()
             discord_client.close()
@@ -1388,6 +1672,7 @@ def main():
                 snapshot = dict(cfg)
                 hk_on = hotkeys_enabled
                 drpc_on = discord_enabled
+                tb_on = taskbar_enabled
             modes = register_all(snapshot, hk_on)
             send_native_message({
                 "type": "status",
@@ -1395,6 +1680,7 @@ def main():
                 "saved": True,
                 "hotkeysEnabled": hk_on,
                 "discordEnabled": drpc_on,
+                "taskbarEnabled": tb_on,
                 "hotkeys": {a: snapshot.get(a, "") for a in ACTION_IDS.values()},
                 "modes": modes
             })

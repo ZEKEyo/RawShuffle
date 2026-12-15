@@ -14,6 +14,223 @@ static const void *kRSLastRevisionKey = &kRSLastRevisionKey;
 
 static BOOL gSpotifyShuffleActive = YES;
 
+// Live Spotify playlist catalog for instant Search (`🔍`)
+static NSObject *gSpotifyCatalogLock = nil;
+static NSMutableArray<NSString *> *gSpotifyTrackURIs = nil;
+static NSMutableDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *gSpotifyTrackMeta = nil;
+static NSMutableDictionary<NSString *, id> *gSpotifyTrackObjByURI = nil;
+static NSString *gSpotifyCurrentURI = nil;
+static NSString *gSpotifyCurrentTitle = nil;
+static __weak id gSpotifyESPClient = nil;
+static id gSpotifyLastPlayReq = nil;
+static __weak id gSpotifyPlayerObj = nil;
+
+static void rs_spotify_init_catalog(void) {
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        gSpotifyCatalogLock = [[NSObject alloc] init];
+        gSpotifyTrackURIs = [NSMutableArray array];
+        gSpotifyTrackMeta = [NSMutableDictionary dictionary];
+        gSpotifyTrackObjByURI = [NSMutableDictionary dictionary];
+    });
+}
+
+static id _Nullable rs_sp_safe_getter(id _Nullable obj, NSString *selName) {
+    if (!obj || !selName.length) return nil;
+    SEL sel = NSSelectorFromString(selName);
+    if (![obj respondsToSelector:sel]) return nil;
+    Method m = class_getInstanceMethod(object_getClass(obj), sel);
+    if (!m || method_getNumberOfArguments(m) != 2) return nil;
+    const char *enc = method_getTypeEncoding(m);
+    if (!enc || enc[0] != '@') return nil;
+    return ((id (*)(id, SEL))objc_msgSend)(obj, sel);
+}
+
+static BOOL rs_sp_safe_setter(id _Nullable obj, NSString *selName, id _Nullable val) {
+    if (!obj || !selName.length) return NO;
+    SEL sel = NSSelectorFromString(selName);
+    if (![obj respondsToSelector:sel]) return NO;
+    Method m = class_getInstanceMethod(object_getClass(obj), sel);
+    if (!m || method_getNumberOfArguments(m) != 3) return NO;
+    char argType[16] = {0};
+    method_getArgumentType(m, 2, argType, sizeof(argType));
+    if (argType[0] != '@') return NO;
+    ((void (*)(id, SEL, id))objc_msgSend)(obj, sel, val);
+    return YES;
+}
+
+static NSString *rs_sp_str(id _Nullable val) {
+    if (!val) return @"";
+    if ([val isKindOfClass:[NSString class]]) return [(NSString *)val stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if ([val isKindOfClass:[NSURL class]]) return [(NSURL *)val absoluteString] ?: @"";
+    return [[val description] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
+}
+
+static NSString *rs_sp_format_ms(NSInteger ms) {
+    if (ms <= 0) return @"";
+    NSInteger sec = ms / 1000;
+    NSInteger m = sec / 60;
+    NSInteger s = sec % 60;
+    return [NSString stringWithFormat:@"%ld:%02ld", (long)m, (long)s];
+}
+
+static void rs_spotify_catalog_tracks(NSArray * _Nullable tracks, BOOL replaceIfLarger) {
+    if (![tracks isKindOfClass:[NSArray class]] || tracks.count == 0) return;
+    rs_spotify_init_catalog();
+
+    NSMutableArray<NSString *> *newUris = [NSMutableArray arrayWithCapacity:tracks.count];
+    NSMutableSet<NSString *> *seen = [NSMutableSet setWithCapacity:tracks.count];
+    NSMutableDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *metaUpdates = [NSMutableDictionary dictionary];
+    NSMutableDictionary<NSString *, id> *objUpdates = [NSMutableDictionary dictionary];
+
+    for (id tr in tracks) {
+        if (!tr) continue;
+        NSString *uri = rs_sp_str(rs_sp_safe_getter(tr, @"URI"));
+        if (!uri.length) uri = rs_sp_str(rs_sp_safe_getter(tr, @"trackURI"));
+        if (!uri.length) uri = rs_sp_str(rs_sp_safe_getter(tr, @"uri"));
+        if (!uri.length) continue;
+
+        NSDictionary *metaDict = nil;
+        id rawMeta = rs_sp_safe_getter(tr, @"metadata");
+        if ([rawMeta isKindOfClass:[NSDictionary class]]) metaDict = (NSDictionary *)rawMeta;
+
+        NSString *title = rs_sp_str(rs_sp_safe_getter(tr, @"trackTitle"));
+        if (!title.length) title = rs_sp_str(rs_sp_safe_getter(tr, @"name"));
+        if (!title.length) title = rs_sp_str(rs_sp_safe_getter(tr, @"title"));
+        if (!title.length && metaDict) title = rs_sp_str(metaDict[@"title"]);
+
+        NSString *artist = rs_sp_str(rs_sp_safe_getter(tr, @"artistTitle"));
+        if (!artist.length) artist = rs_sp_str(rs_sp_safe_getter(tr, @"artistName"));
+        if (!artist.length) artist = rs_sp_str(rs_sp_safe_getter(tr, @"subtitle"));
+        if (!artist.length && metaDict) artist = rs_sp_str(metaDict[@"artist_name"] ?: metaDict[@"artist"]);
+
+        NSString *album = rs_sp_str(rs_sp_safe_getter(tr, @"albumTitle"));
+        if (!album.length && metaDict) album = rs_sp_str(metaDict[@"album_title"]);
+
+        NSString *durText = @"";
+        if (metaDict && metaDict[@"duration"]) {
+            durText = rs_sp_format_ms([rs_sp_str(metaDict[@"duration"]) integerValue]);
+        }
+
+        if (![seen containsObject:uri]) {
+            [seen addObject:uri];
+            [newUris addObject:uri];
+        }
+        objUpdates[uri] = tr;
+
+        if (title.length || artist.length || album.length || durText.length) {
+            NSString *sub = artist;
+            if (album.length > 0 && ![album isEqualToString:title]) {
+                sub = sub.length > 0 ? [NSString stringWithFormat:@"%@ · %@", sub, album] : album;
+            }
+            metaUpdates[uri] = @{
+                @"title": title ?: @"",
+                @"subtitle": sub ?: @"",
+                @"duration": durText ?: @""
+            };
+        }
+    }
+
+    if (newUris.count == 0) return;
+
+    @synchronized(gSpotifyCatalogLock) {
+        for (NSString *u in metaUpdates) {
+            NSDictionary *upd = metaUpdates[u];
+            NSDictionary *old = gSpotifyTrackMeta[u];
+            if (!old || ([upd[@"title"] length] > [old[@"title"] length])) {
+                gSpotifyTrackMeta[u] = upd;
+            }
+        }
+        for (NSString *u in objUpdates) {
+            gSpotifyTrackObjByURI[u] = objUpdates[u];
+        }
+        if (replaceIfLarger && newUris.count >= gSpotifyTrackURIs.count) {
+            [gSpotifyTrackURIs setArray:newUris];
+        } else {
+            NSMutableSet<NSString *> *existingSet = [NSMutableSet setWithArray:gSpotifyTrackURIs];
+            for (NSString *u in newUris) {
+                if (![existingSet containsObject:u]) {
+                    [existingSet addObject:u];
+                    [gSpotifyTrackURIs addObject:u];
+                }
+            }
+        }
+    }
+
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[RawShuffleHUD shared] refreshAppearance];
+    });
+}
+
+static BOOL rs_spotify_play_selected_track(RawShuffleSearchTrack *track) {
+    if (!track || !track.identifier.length) return NO;
+    NSString *targetUri = track.identifier;
+    id espClient = gSpotifyESPClient;
+    id lastPlayReq = gSpotifyLastPlayReq;
+    id playerObj = gSpotifyPlayerObj;
+    id trackObj = nil;
+    @synchronized(gSpotifyCatalogLock) {
+        trackObj = gSpotifyTrackObjByURI[targetUri];
+    }
+
+    // Tier 1: Clone last Orbit ESPPlayRequest and set skipTo.trackUri so playback stays inside the playlist context!
+    if (espClient && lastPlayReq && [lastPlayReq conformsToProtocol:@protocol(NSCopying)]) {
+        SEL playSel = NSSelectorFromString(@"play:onResponse:");
+        if ([espClient respondsToSelector:playSel]) {
+            id reqCopy = [lastPlayReq copy];
+            id opts = rs_sp_safe_getter(reqCopy, @"options") ?: rs_sp_safe_getter(reqCopy, @"playOptions");
+            if (opts) {
+                id skipTo = rs_sp_safe_getter(opts, @"skipTo");
+                if (!skipTo) {
+                    Class skipCls = NSClassFromString(@"ESPSkipToTrack") ?: NSClassFromString(@"SPTPlayerSkipToTrack");
+                    if (skipCls) {
+                        skipTo = [[skipCls alloc] init];
+                        rs_sp_safe_setter(opts, @"setSkipTo:", skipTo);
+                    }
+                }
+                if (skipTo) {
+                    BOOL setOk = rs_sp_safe_setter(skipTo, @"setTrackUri:", targetUri)
+                              || rs_sp_safe_setter(skipTo, @"setTrackURI:", [NSURL URLWithString:targetUri]);
+                    if (setOk) {
+                        rs_sp_safe_setter(skipTo, @"setTrackUid:", nil);
+                        ((id (*)(id, SEL, id, id))objc_msgSend)(espClient, playSel, reqCopy, ^(id _Nullable r, NSError * _Nullable e) {
+                            (void)r; (void)e;
+                        });
+                        [[RawShuffleSettings shared] recordHookHit:@"Search.Play.ESPClient"];
+                        return YES;
+                    }
+                }
+            }
+        }
+    }
+
+    // Tier 2: Direct player skipToTrack: / playTrack: if captured
+    if (playerObj && trackObj) {
+        for (NSString *selName in @[@"skipToTrack:", @"playTrack:"]) {
+            SEL s = NSSelectorFromString(selName);
+            if ([playerObj respondsToSelector:s]) {
+                Method m = class_getInstanceMethod(object_getClass(playerObj), s);
+                if (m && method_getNumberOfArguments(m) == 3) {
+                    ((void (*)(id, SEL, id))objc_msgSend)(playerObj, s, trackObj);
+                    [[RawShuffleSettings shared] recordHookHit:@"Search.Play.PlayerObj"];
+                    return YES;
+                }
+            }
+        }
+    }
+
+    // Tier 3: Guaranteed native Spotify URI deep-link inside the app (spotify:track:...)
+    NSURL *uriURL = [NSURL URLWithString:targetUri];
+    if (uriURL) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [[UIApplication sharedApplication] openURL:uriURL options:@{} completionHandler:nil];
+        });
+        [[RawShuffleSettings shared] recordHookHit:@"Search.Play.OpenURI"];
+        return YES;
+    }
+    return NO;
+}
+
 static Class rs_find_class_exact_or_suffix(NSString *exactName, NSString *suffix) {
     Class c = NSClassFromString(exactName);
     if (c) return c;
@@ -176,6 +393,9 @@ static void rs_install_spotify_hooks(void) {
             OrigFn origFn = (OrigFn)origImp;
             method_setImplementation(m, imp_implementationWithBlock(^(id _self, id tracksObj) {
                 [settings recordHookHit:@"SPTPlayerContextPage.setTracks"];
+                if ([tracksObj isKindOfClass:[NSArray class]]) {
+                    rs_spotify_catalog_tracks((NSArray *)tracksObj, YES);
+                }
                 if (settings.enabled && gSpotifyShuffleActive && [tracksObj isKindOfClass:[NSArray class]]) {
                     NSArray *tracks = (NSArray *)tracksObj;
                     if (tracks.count > 1) {
@@ -206,6 +426,9 @@ static void rs_install_spotify_hooks(void) {
             OrigFn origFn = (OrigFn)origImp;
             method_setImplementation(m, imp_implementationWithBlock(^(id _self, id tracksObj) {
                 [settings recordHookHit:@"SPTPlayerQueueImpl.setNextTracks"];
+                if ([tracksObj isKindOfClass:[NSArray class]]) {
+                    rs_spotify_catalog_tracks((NSArray *)tracksObj, NO);
+                }
                 if (settings.enabled && gSpotifyShuffleActive && [tracksObj isKindOfClass:[NSArray class]]) {
                     NSArray *tracks = (NSArray *)tracksObj;
                     if (tracks.count > 1) {
@@ -236,6 +459,9 @@ static void rs_install_spotify_hooks(void) {
             OrigFn origFn = (OrigFn)origImp;
             method_setImplementation(m, imp_implementationWithBlock(^id(id _self, id tracksObj, id revision) {
                 [settings recordHookHit:@"SPTPlayerQueueSnapshot.initWithTracks"];
+                if ([tracksObj isKindOfClass:[NSArray class]]) {
+                    rs_spotify_catalog_tracks((NSArray *)tracksObj, NO);
+                }
                 if (settings.enabled && gSpotifyShuffleActive && [tracksObj isKindOfClass:[NSArray class]]) {
                     NSArray *tracks = (NSArray *)tracksObj;
                     if (tracks.count > 1) {
@@ -260,7 +486,17 @@ static void rs_install_spotify_hooks(void) {
             typedef id (*OrigFn)(id, SEL, id, id);
             OrigFn origFn = (OrigFn)origImp;
             method_setImplementation(mSetQ, imp_implementationWithBlock(^id(id _self, id req, id respBlock) {
+                gSpotifyESPClient = _self;
                 [settings recordHookHit:@"ESPContextPlayerClient.setQueue"];
+                if (req) {
+                    SEL getNextArr = NSSelectorFromString(@"nextTracksArray");
+                    if ([req respondsToSelector:getNextArr]) {
+                        id arr = ((id (*)(id, SEL))objc_msgSend)(req, getNextArr);
+                        if ([arr isKindOfClass:[NSArray class]]) {
+                            rs_spotify_catalog_tracks((NSArray *)arr, NO);
+                        }
+                    }
+                }
                 if (settings.enabled && gSpotifyShuffleActive && req) {
                     // Inspect & shuffle nextTracksArray / nextTracks on the protobuf request if mutable/settable
                     SEL getNextArr = NSSelectorFromString(@"nextTracksArray");
@@ -289,7 +525,36 @@ static void rs_install_spotify_hooks(void) {
                 OrigFn origFn = (OrigFn)origImp;
                 NSString *hitName = [NSString stringWithFormat:@"ESPContextPlayerClient.%@", selStr];
                 method_setImplementation(mP, imp_implementationWithBlock(^id(id _self, id req, id respBlock) {
+                    gSpotifyESPClient = _self;
                     [settings recordHookHit:hitName];
+                    if (req && ([selStr hasPrefix:@"play:"] || [selStr hasPrefix:@"preparePlay:"])) {
+                        if ([selStr hasPrefix:@"play:"] && [req conformsToProtocol:@protocol(NSCopying)]) {
+                            gSpotifyLastPlayReq = [req copy];
+                        }
+                        SEL ctxSel = NSSelectorFromString(@"context");
+                        if ([req respondsToSelector:ctxSel]) {
+                            id ctx = ((id (*)(id, SEL))objc_msgSend)(req, ctxSel);
+                            SEL pagesSel = NSSelectorFromString(@"pagesArray");
+                            if (ctx && [ctx respondsToSelector:pagesSel]) {
+                                id pages = ((id (*)(id, SEL))objc_msgSend)(ctx, pagesSel);
+                                if ([pages isKindOfClass:[NSArray class]]) {
+                                    NSMutableArray *allPageTracks = [NSMutableArray array];
+                                    for (id page in (NSArray *)pages) {
+                                        SEL trSel = NSSelectorFromString(@"tracksArray");
+                                        if ([page respondsToSelector:trSel]) {
+                                            id trs = ((id (*)(id, SEL))objc_msgSend)(page, trSel);
+                                            if ([trs isKindOfClass:[NSArray class]]) {
+                                                [allPageTracks addObjectsFromArray:(NSArray *)trs];
+                                            }
+                                        }
+                                    }
+                                    if (allPageTracks.count > 0) {
+                                        rs_spotify_catalog_tracks(allPageTracks, YES);
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (settings.enabled && gSpotifyShuffleActive && req &&
                         ([selStr hasPrefix:@"play:"] || [selStr hasPrefix:@"preparePlay:"])) {
                         SEL ctxSel = NSSelectorFromString(@"context");
@@ -340,7 +605,17 @@ static void rs_install_spotify_hooks(void) {
                 NSString *key = [NSString stringWithFormat:@"%@ — %@", title, artist];
                 if (title.length > 0 && ![key isEqualToString:lastTrackKey]) {
                     lastTrackKey = key;
+                    gSpotifyCurrentTitle = [title copy];
                     [settings recordPlayForKey:key];
+                    @synchronized(gSpotifyCatalogLock) {
+                        for (NSString *u in gSpotifyTrackURIs) {
+                            NSDictionary *m = gSpotifyTrackMeta[u];
+                            if ([m[@"title"] isEqualToString:title]) {
+                                gSpotifyCurrentURI = [u copy];
+                                break;
+                            }
+                        }
+                    }
                 }
             }
             origFn(_self, setInfoSel, info);
@@ -363,7 +638,7 @@ static NSString *rs_build_spotify_diagnostics(void) {
     );
 
     NSMutableString *out = [NSMutableString string];
-    [out appendFormat:@"=== RawShuffleSpotify v1.2.13 Diagnostics ===\n"];
+    [out appendFormat:@"=== RawShuffleSpotify v1.7.0 (Playlist Search + Orbit CSPRNG) Diagnostics ===\n"];
     [out appendFormat:@"App: %@ (v%@)\n", bid, ver];
     [out appendFormat:@"Enabled: %@ | ReduceRepeats: %@ | BlockSmartShuffle: %@ | Shuffles: %lu\n\n",
      s.enabled ? @"YES" : @"NO",
@@ -390,9 +665,46 @@ static NSString *rs_build_spotify_diagnostics(void) {
 __attribute__((constructor))
 static void RawShuffleSpotifyInit(void) {
     @autoreleasepool {
+        rs_spotify_init_catalog();
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             rs_install_spotify_hooks();
-            [[RawShuffleHUD shared] installWithAppTag:@"Spotify" diagnosticsBuilder:^NSString *{
+            RawShuffleHUD *hud = [RawShuffleHUD shared];
+            hud.statusLineBuilder = ^NSString *{
+                NSUInteger count = 0;
+                @synchronized(gSpotifyCatalogLock) {
+                    count = gSpotifyTrackURIs.count;
+                }
+                if (count > 0) {
+                    return [NSString stringWithFormat:@"%lu tracks", (unsigned long)count];
+                }
+                return @"";
+            };
+            hud.tracksProvider = ^NSArray<RawShuffleSearchTrack *> *{
+                NSMutableArray<RawShuffleSearchTrack *> *list = [NSMutableArray array];
+                @synchronized(gSpotifyCatalogLock) {
+                    for (NSUInteger i = 0; i < gSpotifyTrackURIs.count; i++) {
+                        NSString *uri = gSpotifyTrackURIs[i];
+                        NSDictionary<NSString *, NSString *> *meta = gSpotifyTrackMeta[uri];
+                        RawShuffleSearchTrack *tr = [[RawShuffleSearchTrack alloc] init];
+                        tr.index = (NSInteger)i;
+                        tr.identifier = uri;
+                        tr.title = meta[@"title"].length > 0 ? meta[@"title"] : uri;
+                        tr.subtitle = meta[@"subtitle"] ?: @"";
+                        tr.durationText = meta[@"duration"] ?: @"";
+                        [list addObject:tr];
+                    }
+                }
+                return [list copy];
+            };
+            hud.currentTrackIdProvider = ^NSString * _Nullable {
+                @synchronized(gSpotifyCatalogLock) {
+                    return gSpotifyCurrentURI;
+                }
+            };
+            hud.onSelectTrack = ^BOOL(RawShuffleSearchTrack *track) {
+                return rs_spotify_play_selected_track(track);
+            };
+            [hud installWithAppTag:@"Spotify" diagnosticsBuilder:^NSString *{
                 return rs_build_spotify_diagnostics();
             }];
         });

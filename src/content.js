@@ -2922,6 +2922,13 @@
       case "open-search":
         openPlaylistSearch();
         break;
+      case "refresh-playlist": {
+        const pid = getPlaylistIdFromUrl();
+        if (pid) {
+          indexFullPlaylist(pid, true);
+        }
+        break;
+      }
       case "reset-bar-position":
         resetBarPosition(true);
         break;
@@ -3075,6 +3082,10 @@
           settings[k] = v.newValue;
           changed = true;
           if (k.startsWith("discord")) discordChanged = true;
+          if (k.startsWith("taskbar")) {
+            lastTaskbarSentSig = "";
+            setTimeout(() => reportTaskbarWidget(true), 80);
+          }
         }
       }
       if (changed) {
@@ -3114,6 +3125,31 @@
 
     if (msg?.type === "RAWSHUFFLE_COMMAND") {
       runLocalControlCommand(msg.command);
+      sendResponse({ ok: true });
+      return;
+    }
+
+    if (msg?.type === "GET_PLAYLIST_TRACKS") {
+      const tracks = playlistTracks.map((t, i) => ({
+        index: i,
+        id: t.videoId || "",
+        title: t.title || "Untitled",
+        artist: t.artist || t.channel || "",
+        duration: t.durationText || ""
+      }));
+      sendResponse({ tracks });
+      return;
+    }
+
+    if (msg?.type === "RAWSHUFFLE_PLAY_TRACK") {
+      let targetIdx = typeof msg.index === "number" ? msg.index : -1;
+      if ((targetIdx < 0 || targetIdx >= playlistTracks.length) && msg.trackId) {
+        targetIdx = playlistTracks.findIndex((t) => t.videoId === msg.trackId);
+      }
+      if (targetIdx >= 0 && targetIdx < playlistTracks.length) {
+        syncManualTrackToHistory();
+        jumpToTrackIndex(targetIdx, true);
+      }
       sendResponse({ ok: true });
       return;
     }
@@ -3230,10 +3266,86 @@
         }
       } catch (_) {}
     };
+  let lastTaskbarSentSig = "";
+  let lastTaskbarSentAt = 0;
+
+  async function reportTaskbarWidget(force = false) {
+    if (window.__rawshuffleInLiveContainer || window.__rawshuffleInAndroidApp || isMobileYouTube) return;
+    if (!settings.taskbarWidgetEnabled) return;
+    try {
+      const video = getMainVideoElement();
+      const vid = getActiveVideoId();
+      const curIdx = getCurrentTrackIndex();
+      const indexedTrack = curIdx >= 0 ? playlistTracks[curIdx] : null;
+
+      if (!video || !vid) {
+        if (lastTaskbarSentSig !== "IDLE" || force) {
+          lastTaskbarSentSig = "IDLE";
+          lastTaskbarSentAt = Date.now();
+          api.runtime.sendMessage({ type: "TASKBAR_HEARTBEAT", payload: null }).catch(() => {});
+        }
+        return;
+      }
+
+      const meta = await requestTrackMetaFromBridge(260);
+      if (meta?.isAd) return;
+
+      const title =
+        meta?.title ||
+        indexedTrack?.title ||
+        document.querySelector("ytmusic-player-bar .title, ytd-watch-metadata h1 yt-formatted-string, h1.ytd-video-primary-info-renderer")?.textContent?.trim() ||
+        document.title.replace(/\s*-\s*YouTube(\s+Music)?$/i, "").trim();
+      if (!title) return;
+
+      const artist =
+        meta?.artist ||
+        meta?.channelName ||
+        indexedTrack?.artist ||
+        indexedTrack?.channel ||
+        document.querySelector("ytmusic-player-bar .byline, ytd-channel-name a")?.textContent?.trim() ||
+        "";
+
+      const curTime = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+      const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : (meta?.duration || 0);
+      const paused = Boolean(video.paused || video.ended);
+      const isLive = Boolean(meta?.isLive);
+      const platform = isYouTubeMusic ? "ytmusic" : "youtube";
+
+      const sig = `${platform}|${vid}|${title}|${artist}|${paused ? 1 : 0}|${settings.enabled ? 1 : 0}|${playlistTracks.length}`;
+      const now = Date.now();
+      if (!force && sig === lastTaskbarSentSig && now - lastTaskbarSentAt < 4500) {
+        return;
+      }
+      lastTaskbarSentSig = sig;
+      lastTaskbarSentAt = now;
+
+      api.runtime
+        .sendMessage({
+          type: "TASKBAR_HEARTBEAT",
+          payload: {
+            platform,
+            title,
+            artist,
+            trackId: vid,
+            currentTime: curTime,
+            duration,
+            paused,
+            isLive,
+            enabled: Boolean(settings.enabled),
+            playlistCount: playlistTracks.length
+          }
+        })
+        .catch(() => {});
+    } catch (_) {}
+  }
+
     window.addEventListener("beforeunload", () => {
       persistPlayingStateBeforeReload();
       if (settings.discordRpcEnabled) {
         api.runtime.sendMessage({ type: "DISCORD_RPC_HEARTBEAT", payload: { isPlaying: false } }).catch(() => {});
+      }
+      if (settings.taskbarWidgetEnabled) {
+        api.runtime.sendMessage({ type: "TASKBAR_HEARTBEAT", payload: null }).catch(() => {});
       }
     });
     window.addEventListener("pagehide", persistPlayingStateBeforeReload);
@@ -3289,6 +3401,7 @@
         renderUI();
       }
       reportDiscordPresence(false);
+      reportTaskbarWidget(false);
     }, 1500);
 
     setInterval(() => {

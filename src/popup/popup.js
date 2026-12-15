@@ -55,6 +55,14 @@ const els = {
   btnCancelKeybinds: document.getElementById("btn-cancel-keybinds"),
   btnSaveKeybinds: document.getElementById("btn-save-keybinds"),
   btnBrowserShortcuts: document.getElementById("btn-browser-shortcuts"),
+  cardTaskbar: document.getElementById("card-taskbar"),
+  optTaskbarWidget: document.getElementById("opt-taskbar-widget"),
+  taskbarSubControls: document.getElementById("taskbar-sub-controls"),
+  optTaskbarCompact: document.getElementById("opt-taskbar-compact"),
+  optTaskbarHideTab: document.getElementById("opt-taskbar-hide-tab"),
+  optTaskbarHideFs: document.getElementById("opt-taskbar-hide-fs"),
+  optTaskbarShowTime: document.getElementById("opt-taskbar-show-time"),
+  taskbarStatus: document.getElementById("taskbar-status"),
   cardDiscord: document.getElementById("card-discord"),
   optDiscordRpc: document.getElementById("opt-discord-rpc"),
   discordSubControls: document.getElementById("discord-sub-controls"),
@@ -431,6 +439,24 @@ async function refreshUI() {
   els.optReduce.checked = Boolean(settings.reduceRepeats);
   els.optLava.checked = Boolean(settings.lavaRandEnabled);
   els.optCompanion.checked = Boolean(settings.companionEnabled);
+  if (els.optTaskbarWidget) {
+    const tbOn = Boolean(settings.taskbarWidgetEnabled);
+    els.optTaskbarWidget.checked = tbOn;
+    els.taskbarSubControls?.classList.toggle("hidden", !tbOn);
+    if (els.optTaskbarCompact) els.optTaskbarCompact.checked = Boolean(settings.taskbarCompactMode);
+    if (els.optTaskbarHideTab) els.optTaskbarHideTab.checked = settings.taskbarHideOnPlayingTab !== false;
+    if (els.optTaskbarHideFs) els.optTaskbarHideFs.checked = settings.taskbarHideInFullscreen !== false;
+    if (els.optTaskbarShowTime) els.optTaskbarShowTime.checked = settings.taskbarShowElapsedTime !== false;
+    if (els.taskbarStatus) {
+      if (!tbOn) {
+        els.taskbarStatus.textContent = "Optional — works with YouTube, YT Music, Spotify Web & Spotify Desktop";
+      } else if (companionConnected) {
+        els.taskbarStatus.textContent = "✓ Taskbar Widget active (drag pill horizontally to position)";
+      } else {
+        setStatusWithGuideLink(els.taskbarStatus, "Windows Companion not detected — ", "#windows-hotkeys", "see setup guide here");
+      }
+    }
+  }
 
   if (spActive) {
     els.spotifyStatus.textContent = "✓ Active for open.spotify.com (drag ⋮⋮ to move bar, — to hide)";
@@ -542,10 +568,12 @@ async function refreshUI() {
 
   await renderHotkeys();
 
-  // Discord Rich Presence section (desktop only)
+  // Discord Rich Presence & Taskbar Widget sections (desktop only)
   if (isMobileBrowser || !api.commands) {
     els.cardDiscord?.classList.add("hidden");
+    els.cardTaskbar?.classList.add("hidden");
   } else {
+    els.cardTaskbar?.classList.remove("hidden");
     els.cardDiscord?.classList.remove("hidden");
     const rpcOn = Boolean(settings.discordRpcEnabled);
     els.optDiscordRpc.checked = rpcOn;
@@ -738,6 +766,53 @@ els.btnResetKeybinds.addEventListener("click", () => {
   els.keybindEditorMsg.textContent = "Defaults loaded — click Save to apply.";
 });
 
+
+els.optTaskbarWidget?.addEventListener("change", async () => {
+  if (els.optTaskbarWidget.checked) {
+    const granted = await api.permissions.request({ permissions: ["nativeMessaging"] }).catch(() => false);
+    if (!granted) {
+      els.optTaskbarWidget.checked = false;
+      return;
+    }
+  }
+  await api.runtime.sendMessage({
+    type: "UPDATE_SETTINGS",
+    patch: { taskbarWidgetEnabled: els.optTaskbarWidget.checked }
+  });
+  await refreshUI();
+});
+
+els.optTaskbarCompact?.addEventListener("change", async () => {
+  await api.runtime.sendMessage({
+    type: "UPDATE_SETTINGS",
+    patch: { taskbarCompactMode: els.optTaskbarCompact.checked }
+  });
+  await refreshUI();
+});
+
+els.optTaskbarHideTab?.addEventListener("change", async () => {
+  await api.runtime.sendMessage({
+    type: "UPDATE_SETTINGS",
+    patch: { taskbarHideOnPlayingTab: els.optTaskbarHideTab.checked }
+  });
+  await refreshUI();
+});
+
+els.optTaskbarHideFs?.addEventListener("change", async () => {
+  await api.runtime.sendMessage({
+    type: "UPDATE_SETTINGS",
+    patch: { taskbarHideInFullscreen: els.optTaskbarHideFs.checked }
+  });
+  await refreshUI();
+});
+
+els.optTaskbarShowTime?.addEventListener("change", async () => {
+  await api.runtime.sendMessage({
+    type: "UPDATE_SETTINGS",
+    patch: { taskbarShowElapsedTime: els.optTaskbarShowTime.checked }
+  });
+  await refreshUI();
+});
 
 els.optDiscordRpc?.addEventListener("change", async () => {
   if (els.optDiscordRpc.checked) {

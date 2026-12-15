@@ -7,20 +7,24 @@ struct ContentView: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Button(action: { model.goBack() }) {
-                    Image(systemName: "chevron.left")
+                    Image(systemName: model.isWatchPage && !model.canGoBack ? "chevron.down" : "chevron.left")
                         .font(.system(size: 15, weight: .semibold))
-                        .frame(width: 28, height: 28)
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
                 }
-                .disabled(!model.canGoBack)
-                .opacity(model.canGoBack ? 1 : 0.35)
+                .disabled(!model.canNavigateBackOrMinify)
+                .opacity(model.canNavigateBackOrMinify ? 1 : 0.35)
+                .accessibilityLabel("Back")
 
                 Button(action: { model.goForward() }) {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 15, weight: .semibold))
-                        .frame(width: 28, height: 28)
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
                 }
                 .disabled(!model.canGoForward)
                 .opacity(model.canGoForward ? 1 : 0.35)
+                .accessibilityLabel("Forward")
 
                 Picker("Platform", selection: Binding(
                     get: { model.currentSite },

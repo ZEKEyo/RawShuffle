@@ -31,11 +31,13 @@ enum RawShuffleSite: String, CaseIterable, Identifiable {
 final class RawShuffleWebModel: NSObject, ObservableObject {
     @Published var canGoBack = false
     @Published var canGoForward = false
+    @Published var isWatchPage = false
     @Published var isLoading = false
     @Published var currentSite: RawShuffleSite = .youtube
 
     let webView: WKWebView
     private var bgObservers: [NSObjectProtocol] = []
+    private var kvoObservations: [NSKeyValueObservation] = []
     private var bgTaskId: UIBackgroundTaskIdentifier = .invalid
     private var lastURLBySite: [RawShuffleSite: URL] = [:]
 
@@ -109,14 +111,58 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
         self.webView.navigationDelegate = self
         self.webView.uiDelegate = self
 
+        wireWebViewKVO()
         wireLifecycle()
         load(site: .youtube)
     }
 
     deinit {
+        kvoObservations.removeAll()
         for obs in bgObservers {
             NotificationCenter.default.removeObserver(obs)
         }
+    }
+
+    private func updateNavStateFromWebView() {
+        let back = webView.canGoBack
+        let fwd = webView.canGoForward
+        let loading = webView.isLoading
+        let curURL = webView.url
+        let isWatch = (curURL?.path.lowercased().hasPrefix("/watch") == true)
+        DispatchQueue.main.async {
+            if self.canGoBack != back { self.canGoBack = back }
+            if self.canGoForward != fwd { self.canGoForward = fwd }
+            if self.isLoading != loading { self.isLoading = loading }
+            if self.isWatchPage != isWatch { self.isWatchPage = isWatch }
+            if let u = curURL, let host = u.host {
+                for site in RawShuffleSite.allCases where site.matches(host: host) {
+                    if self.currentSite != site {
+                        self.currentSite = site
+                    }
+                    self.lastURLBySite[site] = u
+                    break
+                }
+            }
+        }
+    }
+
+    private func wireWebViewKVO() {
+        // Observe WKWebView properties via KVO so SPA (history.pushState) navigations
+        // on m.youtube.com and music.youtube.com immediately update Back/Forward buttons.
+        kvoObservations = [
+            webView.observe(\.canGoBack, options: [.initial, .new]) { [weak self] _, _ in
+                self?.updateNavStateFromWebView()
+            },
+            webView.observe(\.canGoForward, options: [.initial, .new]) { [weak self] _, _ in
+                self?.updateNavStateFromWebView()
+            },
+            webView.observe(\.isLoading, options: [.initial, .new]) { [weak self] _, _ in
+                self?.updateNavStateFromWebView()
+            },
+            webView.observe(\.url, options: [.initial, .new]) { [weak self] _, _ in
+                self?.updateNavStateFromWebView()
+            }
+        ]
     }
 
     private func endBackgroundTaskIfNeeded() {
@@ -180,8 +226,22 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
         webView.load(URLRequest(url: targetURL))
     }
 
-    func goBack() { webView.goBack() }
-    func goForward() { webView.goForward() }
+    var canNavigateBackOrMinify: Bool {
+        canGoBack || isWatchPage
+    }
+
+    func goBack() {
+        if webView.canGoBack {
+            webView.goBack()
+        } else if isWatchPage {
+            evalJS("window.__rawshuffleMobileControl?.minifyWatchPage();")
+        }
+    }
+    func goForward() {
+        if webView.canGoForward {
+            webView.goForward()
+        }
+    }
     func reload() { webView.reload() }
     func openSearch() { evalJS("window.__rawshuffleMobileControl?.openSearch();") }
     func openSettings() { evalJS("window.__rawshuffleMobileControl?.openSettings();") }
@@ -247,34 +307,15 @@ extension RawShuffleWebModel: WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        DispatchQueue.main.async {
-            self.isLoading = true
-            self.canGoBack = webView.canGoBack
-            self.canGoForward = webView.canGoForward
-        }
+        updateNavStateFromWebView()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        DispatchQueue.main.async {
-            self.isLoading = false
-            self.canGoBack = webView.canGoBack
-            self.canGoForward = webView.canGoForward
-            if let curURL = webView.url, let host = curURL.host {
-                for site in RawShuffleSite.allCases where site.matches(host: host) {
-                    if self.currentSite != site {
-                        self.currentSite = site
-                    }
-                    self.lastURLBySite[site] = curURL
-                    break
-                }
-            }
-        }
+        updateNavStateFromWebView()
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        DispatchQueue.main.async {
-            self.isLoading = false
-        }
+        updateNavStateFromWebView()
     }
 
     func webView(
