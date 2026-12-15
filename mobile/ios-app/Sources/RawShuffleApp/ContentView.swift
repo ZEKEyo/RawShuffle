@@ -7,9 +7,9 @@ struct ContentView: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Button(action: { model.goBack() }) {
-                    Image(systemName: model.isWatchPage && !model.canGoBack ? "chevron.down" : "chevron.left")
+                    Image(systemName: "chevron.left")
                         .font(.system(size: 15, weight: .semibold))
-                        .frame(width: 30, height: 30)
+                        .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
                 }
                 .disabled(!model.canNavigateBackOrMinify)
@@ -19,12 +19,22 @@ struct ContentView: View {
                 Button(action: { model.goForward() }) {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 15, weight: .semibold))
-                        .frame(width: 30, height: 30)
+                        .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
                 }
                 .disabled(!model.canGoForward)
                 .opacity(model.canGoForward ? 1 : 0.35)
                 .accessibilityLabel("Forward")
+
+                if model.isWatchPage {
+                    Button(action: { model.minifyWatchPage() }) {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 15, weight: .bold))
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Close Player and Return to Previous Page")
+                }
 
                 Picker("Platform", selection: Binding(
                     get: { model.currentSite },

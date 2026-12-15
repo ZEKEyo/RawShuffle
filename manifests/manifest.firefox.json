@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "RawShuffle \u2014 True Random Playlist Shuffle",
   "short_name": "RawShuffle",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "description": "True unbiased random shuffle for YouTube & Spotify Web playlists of any size, with search, custom hotkeys, and Discord RPC.",
   "browser_specific_settings": {
     "gecko": {

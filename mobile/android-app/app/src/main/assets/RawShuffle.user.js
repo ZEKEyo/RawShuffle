@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RawShuffle — True Random YouTube & YT Music Playlist Shuffle
 // @namespace    https://github.com/ZEKEyo/RawShuffle
-// @version      1.7.1
+// @version      1.7.2
 // @description  True unbiased CSPRNG random shuffle for YouTube & YouTube Music playlists of any size (Safari YT Music autoplay & SPA sync, Play/Pause bar, PiP).
 // @author       Ezekiel Motz (ZEKEyo)
 // @match        https://www.youtube.com/*
@@ -6260,7 +6260,7 @@
 
     const footer = document.createElement("div");
     footer.className = "rs-search-footer";
-    footer.textContent = `RawShuffle v1.7.1 · ${lastEntropySource} · ${formatNumber(playlistTracks.length)} tracks loaded`;
+    footer.textContent = `RawShuffle v1.7.2 · ${lastEntropySource} · ${formatNumber(playlistTracks.length)} tracks loaded`;
 
     modal.appendChild(body);
     modal.appendChild(footer);
@@ -6846,42 +6846,72 @@
     }, 300);
   }
 
+  const LAST_BROWSE_URL_KEY = "rawshuffle_last_browse_url_v1";
+
+  function recordBrowseUrlIfNotWatch(urlStr = window.location.href) {
+    try {
+      const u = new URL(urlStr, window.location.origin);
+      const p = (u.pathname || "").toLowerCase();
+      if (!p.startsWith("/watch") && !p.startsWith("/shorts")) {
+        sessionStorage.setItem(LAST_BROWSE_URL_KEY, u.href);
+      }
+    } catch (_) {}
+  }
+
+  function getLastBrowseUrl() {
+    try {
+      const saved = sessionStorage.getItem(LAST_BROWSE_URL_KEY);
+      if (saved && saved.startsWith(window.location.origin)) {
+        const u = new URL(saved);
+        const p = (u.pathname || "").toLowerCase();
+        if (!p.startsWith("/watch") && !p.startsWith("/shorts")) {
+          return u.href;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function collapseYtmPlayer() {
+    try {
+      const playerPage = document.querySelector("ytmusic-player-page");
+      if (playerPage && playerPage.hasAttribute("player-page-open")) {
+        const closeBtn = document.querySelector(
+          'ytmusic-player-bar .toggle-player-page-button, ytmusic-player-page button[aria-label*="Close" i], ytmusic-player-bar button[aria-label*="player page" i]'
+        );
+        if (closeBtn) {
+          closeBtn.click();
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
   function minifyWatchPage() {
     try {
       if (isYouTubeMusic) {
-        const playerPage = document.querySelector("ytmusic-player-page");
-        if (playerPage && playerPage.hasAttribute("player-page-open")) {
-          const closeBtn = document.querySelector(
-            'ytmusic-player-bar .toggle-player-page-button, ytmusic-player-page button[aria-label*="Close" i], ytmusic-player-bar button[aria-label*="player page" i]'
-          );
-          if (closeBtn) {
-            closeBtn.click();
-            return true;
-          }
-        }
-        return false;
-      }
-
-      // Mobile YouTube (m.youtube.com): collapse watch page to restore bottom pivot bar tabs
-      const minBtn = document.querySelector(
-        'button[aria-label*="Minimize" i], .ytm-player-minimize-button, .ytp-miniplayer-button'
-      );
-      if (minBtn) {
-        minBtn.click();
-        return true;
+        return collapseYtmPlayer();
       }
 
       if (window.location.pathname === "/watch" || window.location.pathname.startsWith("/shorts/")) {
-        // Click YouTube's SPA home logo first — it cleanly exits /watch without full reload and immediately restores bottom tabs
-        const logoBtn = document.querySelector(
-          'ytm-home-logo a, a#home-icon, ytm-mobile-topbar-renderer a.mobile-topbar-header-endpoint, ytm-mobile-topbar-renderer a[href="/"], header a[href="/"]'
-        );
-        if (logoBtn) {
-          logoBtn.click();
+        // 1. In iOS LiveContainer IPA, let native WKWebView jump directly past ALL shuffled /watch entries
+        //    to the exact previous non-watch page (Profile, Playlists, etc.) in one single step!
+        if (window.webkit?.messageHandlers?.rawshuffleMinify) {
+          window.webkit.messageHandlers.rawshuffleMinify.postMessage("minify");
           return true;
         }
-        if (window.history.length > 1) {
-          window.history.back();
+
+        // 2. In Safari Userscript / Android APK, jump straight back to the last recorded browse page
+        //    (never stepping back song-by-song through shuffle history and never resetting to Home!)
+        const lastBrowse = getLastBrowseUrl();
+        if (lastBrowse) {
+          window.location.href = lastBrowse;
+          return true;
+        }
+        const pid = getPlaylistIdFromUrl();
+        if (pid) {
+          window.location.href = `/playlist?list=${encodeURIComponent(pid)}`;
           return true;
         }
         window.location.href = "/feed/playlists";
@@ -6895,6 +6925,11 @@
     if (window.__rsSwipeMinifyInstalled) return;
     if (!isMobileYouTube && !isYouTubeMusic) return;
     window.__rsSwipeMinifyInstalled = true;
+
+    recordBrowseUrlIfNotWatch();
+    window.addEventListener("popstate", () => recordBrowseUrlIfNotWatch());
+    window.addEventListener("yt-navigate-finish", () => recordBrowseUrlIfNotWatch());
+    setInterval(() => recordBrowseUrlIfNotWatch(), 1000);
 
     let startX = 0;
     let startY = 0;
@@ -6916,7 +6951,7 @@
       }
       if (window.location.pathname !== "/watch") return false;
       if (window.scrollY > 12) return false;
-      return Boolean(el.closest("#player, .player-container, #player-container-id, .html5-video-player, ytm-watch .player-size, video"));
+      return Boolean(el.closest("#player, .player-container, #player-container-id, .html5-video-player, .player-controls-content, ytm-watch .player-size, video"));
     }
 
     function getVisualTarget() {
@@ -6984,7 +7019,7 @@
       const dy = t ? t.clientY - startY : 0;
       const dx = t ? t.clientX - startX : 0;
       const dt = Date.now() - startTime;
-      const triggered = dy >= 72 || (dy >= 48 && dt < 240 && dy > Math.abs(dx) * 1.5);
+      const triggered = dy >= 58 || (dy >= 38 && dt < 260 && dy > Math.abs(dx) * 1.4);
 
       resetVisual(el);
       if (triggered) {
@@ -7068,6 +7103,7 @@
     openSearch: () => openPlaylistSearch(),
     openSettings: () => openStandaloneSettings(),
     minifyWatchPage: () => minifyWatchPage(),
+    collapseYtmPlayer: () => collapseYtmPlayer(),
     toggle: () => toggleRawShuffle(),
     next: () => playNextRandomTrack(),
     prev: () => playPrevShuffledTrack(),

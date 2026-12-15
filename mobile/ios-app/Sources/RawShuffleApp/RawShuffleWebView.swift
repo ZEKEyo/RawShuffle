@@ -40,6 +40,7 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
     private var kvoObservations: [NSKeyValueObservation] = []
     private var bgTaskId: UIBackgroundTaskIdentifier = .invalid
     private var lastURLBySite: [RawShuffleSite: URL] = [:]
+    private var lastNonWatchURLBySite: [RawShuffleSite: URL] = [:]
 
     private static let mobileSafariUA =
         "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
@@ -171,6 +172,10 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
         self.webView = wv
         super.init()
 
+        // Register native JS->Swift message handler so pulling down on the video player
+        // jumps straight past all shuffled /watch entries back to the exact previous browse page.
+        wv.configuration.userContentController.add(self, name: "rawshuffleMinify")
+
         self.webView.navigationDelegate = self
         self.webView.uiDelegate = self
 
@@ -180,10 +185,16 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
     }
 
     deinit {
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "rawshuffleMinify")
         kvoObservations.removeAll()
         for obs in bgObservers {
             NotificationCenter.default.removeObserver(obs)
         }
+    }
+
+    private func isWatchOrShortsURL(_ url: URL?) -> Bool {
+        guard let path = url?.path.lowercased() else { return false }
+        return path.hasPrefix("/watch") || path.hasPrefix("/shorts")
     }
 
     private func updateNavStateFromWebView() {
@@ -191,7 +202,7 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
         let fwd = webView.canGoForward
         let loading = webView.isLoading
         let curURL = webView.url
-        let isWatch = (curURL?.path.lowercased().hasPrefix("/watch") == true)
+        let isWatch = isWatchOrShortsURL(curURL)
         DispatchQueue.main.async {
             if self.canGoBack != back { self.canGoBack = back }
             if self.canGoForward != fwd { self.canGoForward = fwd }
@@ -203,6 +214,9 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
                         self.currentSite = site
                     }
                     self.lastURLBySite[site] = u
+                    if !isWatch {
+                        self.lastNonWatchURLBySite[site] = u
+                    }
                     break
                 }
             }
@@ -318,11 +332,31 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
         canGoBack || isWatchPage
     }
 
+    func minifyWatchPage() {
+        // 1. On YT Music, collapse the full player sheet smoothly to its native miniplayer bar
+        if currentSite == .ytMusic {
+            evalJS("window.__rawshuffleMobileControl?.collapseYtmPlayer();")
+            return
+        }
+        // 2. On YouTube, jump directly past ALL shuffled /watch entries back to the exact last non-watch page
+        //    (e.g. Profile, Playlists, Search, Subscriptions) in one single jump!
+        let backItems = webView.backForwardList.backList.reversed()
+        for item in backItems {
+            if let host = item.url.host, currentSite.matches(host: host), !isWatchOrShortsURL(item.url) {
+                webView.go(to: item)
+                return
+            }
+        }
+        // 3. Fallback: load the last recorded non-watch URL for YouTube (or Playlists tab)
+        let fallback = lastNonWatchURLBySite[.youtube] ?? RawShuffleSite.youtube.startURL
+        webView.load(URLRequest(url: fallback))
+    }
+
     func goBack() {
         if webView.canGoBack {
             webView.goBack()
         } else if isWatchPage {
-            evalJS("window.__rawshuffleMobileControl?.minifyWatchPage();")
+            minifyWatchPage()
         }
     }
     func goForward() {
@@ -357,7 +391,14 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
     }
 }
 
-extension RawShuffleWebModel: WKNavigationDelegate, WKUIDelegate {
+extension RawShuffleWebModel: WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == "rawshuffleMinify" {
+            DispatchQueue.main.async { [weak self] in
+                self?.minifyWatchPage()
+            }
+        }
+    }
     func webView(
         _ webView: WKWebView,
         decidePolicyFor navigationAction: WKNavigationAction,
