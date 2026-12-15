@@ -319,7 +319,6 @@ class MainActivity : AppCompatActivity() {
                 webView.evaluateJavascript("window.__rawshuffleMobileControl?.minifyWatchPage();", null)
             }
         }
-        }
         btnForward.setOnClickListener {
             if (webView.canGoForward()) webView.goForward()
         }
