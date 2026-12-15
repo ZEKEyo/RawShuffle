@@ -56,11 +56,13 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
         config.allowsInlineMediaPlayback = true
         config.allowsPictureInPictureMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
+        config.defaultWebpagePreferences.preferredContentMode = .mobile
         config.websiteDataStore = .default()
 
         let userContent = WKUserContentController()
 
-        // Keep YouTube & YouTube Music from pausing on background/visibility events
+        // Keep YouTube & YouTube Music inline (prevent iOS native AVPlayerViewController takeover)
+        // and prevent pausing on background/visibility events.
         let bgPlaybackShim = """
         (() => {
           window.__rawshuffleInLiveContainer = true;
@@ -78,6 +80,67 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
             window.addEventListener('webkitvisibilitychange', stopEvt, true);
             window.addEventListener('pagehide', stopEvt, true);
             document.addEventListener('freeze', stopEvt, true);
+          } catch (_) {}
+
+          // Enforce inline playback on every <video> so iOS never hijacks playback into the built-in fullscreen player
+          try {
+            let lastExplicitFsTapAt = 0;
+            const markFsTap = (e) => {
+              const t = e && e.target;
+              if (!t || !t.closest) return;
+              if (t.closest('.ytp-fullscreen-button, .fullscreen-icon, button[aria-label*="Full screen" i], button[aria-label*="Fullscreen" i], button[aria-label*="Enter full screen" i]')) {
+                lastExplicitFsTapAt = Date.now();
+              }
+            };
+            document.addEventListener('pointerdown', markFsTap, true);
+            document.addEventListener('touchstart', markFsTap, { capture: true, passive: true });
+            document.addEventListener('click', markFsTap, true);
+
+            const enforceInline = (v) => {
+              if (!v || v.tagName !== 'VIDEO') return;
+              try {
+                if (!v.hasAttribute('playsinline')) v.setAttribute('playsinline', '');
+                if (!v.hasAttribute('webkit-playsinline')) v.setAttribute('webkit-playsinline', '');
+                v.playsInline = true;
+              } catch (_) {}
+            };
+
+            const origPlay = HTMLMediaElement.prototype.play;
+            if (typeof origPlay === 'function') {
+              HTMLMediaElement.prototype.play = function(...args) {
+                if (this && this.tagName === 'VIDEO') enforceInline(this);
+                return origPlay.apply(this, args);
+              };
+            }
+
+            for (const fnName of ['webkitEnterFullscreen', 'webkitEnterFullScreen']) {
+              const origFs = HTMLVideoElement.prototype[fnName];
+              if (typeof origFs === 'function') {
+                HTMLVideoElement.prototype[fnName] = function(...args) {
+                  enforceInline(this);
+                  if (Date.now() - lastExplicitFsTapAt < 900) {
+                    return origFs.apply(this, args);
+                  }
+                  // Block involuntary native iOS AVPlayer fullscreen hijack
+                  return undefined;
+                };
+              }
+            }
+
+            const sweepVideos = () => {
+              try { document.querySelectorAll('video').forEach(enforceInline); } catch (_) {}
+            };
+            if (typeof MutationObserver !== 'undefined') {
+              const mo = new MutationObserver(() => sweepVideos());
+              const startMo = () => {
+                if (document.documentElement) {
+                  mo.observe(document.documentElement, { childList: true, subtree: true });
+                  sweepVideos();
+                }
+              };
+              if (document.documentElement) startMo();
+              else document.addEventListener('DOMContentLoaded', startMo, { once: true });
+            }
           } catch (_) {}
         })();
         """
@@ -216,13 +279,38 @@ final class RawShuffleWebModel: NSObject, ObservableObject {
         }
     }
 
+    private func normalizeToMobileYouTubeURL(_ url: URL) -> URL? {
+        guard var comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let host = comps.host?.lowercased() else { return nil }
+        let path = comps.path.lowercased()
+        // Never rewrite Google OAuth / account sign-in endpoints
+        if path.hasPrefix("/signin") || path.hasPrefix("/account") || path.hasPrefix("/logout") {
+            return nil
+        }
+        var changed = false
+        if host == "www.youtube.com" || host == "youtube.com" {
+            comps.host = "m.youtube.com"
+            changed = true
+        }
+        if var qItems = comps.queryItems, qItems.contains(where: { $0.name == "app" && $0.value == "desktop" }) {
+            qItems.removeAll(where: { $0.name == "app" })
+            qItems.append(URLQueryItem(name: "app", value: "m"))
+            comps.queryItems = qItems
+            changed = true
+        }
+        return changed ? comps.url : nil
+    }
+
     func load(site: RawShuffleSite, forceHome: Bool = false) {
         if let curURL = webView.url, let host = curURL.host, currentSite.matches(host: host) {
-            lastURLBySite[currentSite] = curURL
+            lastURLBySite[currentSite] = (currentSite == .youtube) ? (normalizeToMobileYouTubeURL(curURL) ?? curURL) : curURL
         }
         currentSite = site
         webView.customUserAgent = (site == .ytMusic) ? Self.desktopSafariUA : Self.mobileSafariUA
-        let targetURL = (!forceHome ? lastURLBySite[site] : nil) ?? site.startURL
+        var targetURL = (!forceHome ? lastURLBySite[site] : nil) ?? site.startURL
+        if site == .youtube, let mobileURL = normalizeToMobileYouTubeURL(targetURL) {
+            targetURL = mobileURL
+        }
         webView.load(URLRequest(url: targetURL))
     }
 
@@ -273,37 +361,61 @@ extension RawShuffleWebModel: WKNavigationDelegate, WKUIDelegate {
     func webView(
         _ webView: WKWebView,
         decidePolicyFor navigationAction: WKNavigationAction,
-        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+        preferences: WKWebpagePreferences,
+        decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void
     ) {
         guard let url = navigationAction.request.url else {
-            decisionHandler(Self.allowWithoutAppLinkPolicy)
+            decisionHandler(Self.allowWithoutAppLinkPolicy, preferences)
             return
         }
 
         let scheme = url.scheme?.lowercased() ?? ""
+        let host = url.host?.lowercased() ?? ""
+
+        // Keep YouTube strictly in mobile mode; only music.youtube.com uses desktop UA
+        if host == "music.youtube.com" {
+            preferences.preferredContentMode = .desktop
+            if webView.customUserAgent != Self.desktopSafariUA {
+                webView.customUserAgent = Self.desktopSafariUA
+            }
+        } else if scheme == "https" || scheme == "http" {
+            preferences.preferredContentMode = .mobile
+            if webView.customUserAgent != Self.mobileSafariUA {
+                webView.customUserAgent = Self.mobileSafariUA
+            }
+        }
 
         // Allow internal/standard web schemes WITHOUT letting iOS hand off to official YouTube app or Safari
         if scheme == "https" || scheme == "http" {
+            // Rewrite accidental desktop www.youtube.com navigations back to touch-friendly m.youtube.com
+            if navigationAction.targetFrame?.isMainFrame != false,
+               let mobileURL = normalizeToMobileYouTubeURL(url) {
+                webView.load(URLRequest(url: mobileURL))
+                decisionHandler(.cancel, preferences)
+                return
+            }
+
             // Keep target="_blank" links (such as Google OAuth sign-in redirects) inside this WKWebView
             if navigationAction.targetFrame == nil {
                 webView.load(navigationAction.request)
-                decisionHandler(.cancel)
+                decisionHandler(.cancel, preferences)
                 return
             }
-            decisionHandler(Self.allowWithoutAppLinkPolicy)
+            decisionHandler(Self.allowWithoutAppLinkPolicy, preferences)
             return
         }
 
         if scheme == "about" || scheme == "blob" || scheme == "data" || scheme == "javascript" {
-            decisionHandler(.allow)
+            decisionHandler(.allow, preferences)
             return
         }
 
         // Intercept youtube://, vnd.youtube://, youtubemusic://, itms-apps://, intent:// so we NEVER leave LiveContainer
         if let webFallback = convertExternalAppSchemeToWebURL(url) {
-            webView.load(URLRequest(url: webFallback))
+            let finalURL = normalizeToMobileYouTubeURL(webFallback) ?? webFallback
+            webView.load(URLRequest(url: finalURL))
         }
-        decisionHandler(.cancel)
+        decisionHandler(.cancel, preferences)
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {

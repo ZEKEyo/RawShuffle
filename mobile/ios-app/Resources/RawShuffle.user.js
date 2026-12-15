@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         RawShuffle — True Random YouTube & YT Music Playlist Shuffle
 // @namespace    https://github.com/ZEKEyo/RawShuffle
-// @version      1.7.0
+// @version      1.7.1
 // @description  True unbiased CSPRNG random shuffle for YouTube & YouTube Music playlists of any size (Safari YT Music autoplay & SPA sync, Play/Pause bar, PiP).
 // @author       Ezekiel Motz (ZEKEyo)
 // @match        https://www.youtube.com/*
@@ -5566,6 +5566,11 @@
     try {
       video.removeAttribute("disablepictureinpicture");
       video.disablePictureInPicture = false;
+      if (isMobileYouTube || window.__rawshuffleInLiveContainer) {
+        if (!video.hasAttribute("playsinline")) video.setAttribute("playsinline", "");
+        if (!video.hasAttribute("webkit-playsinline")) video.setAttribute("webkit-playsinline", "");
+        video.playsInline = true;
+      }
     } catch (_) {}
 
     video.addEventListener(
@@ -5719,10 +5724,14 @@
           }
         }
       } else if (kind === "pause") {
-        if (cls?.contains("ytp-play-button") || node.id === "play-pause-button") {
+        if (
+          cls?.contains("ytp-play-button") ||
+          cls?.contains("player-control-play-pause-icon") ||
+          node.id === "play-pause-button"
+        ) {
           return true;
         }
-        if (aria === "pause" || aria === "pause (k)" || aria.startsWith("pause ")) {
+        if (aria === "pause" || aria === "pause (k)" || aria.startsWith("pause ") || aria.includes("pause video")) {
           return true;
         }
       }
@@ -5764,12 +5773,40 @@
     window.addEventListener(
       "click",
       (e) => {
-        if (e.isTrusted && matchControlInEventPath(e, "pause")) {
+        if (e.isTrusted) {
           const v = getMainVideoElement();
-          if (v && !v.paused) {
-            window.__rsUserPaused = true;
-            lastUserPauseAt = Date.now();
-            clearPendingAutoplay();
+          const path = typeof e.composedPath === "function" ? e.composedPath() : [e.target];
+          const inPlayerSurface = path.some((n) => {
+            if (!n || n.nodeType !== 1) return false;
+            const id = (n.id || "").toLowerCase();
+            const cls = n.classList;
+            const tag = (n.tagName || "").toLowerCase();
+            return (
+              tag === "video" ||
+              id === "movie_player" ||
+              cls?.contains("html5-video-container") ||
+              cls?.contains("player-controls-content") ||
+              cls?.contains("player-control-play-pause-icon")
+            );
+          });
+          if (matchControlInEventPath(e, "pause") || (inPlayerSurface && v && !v.paused)) {
+            if (v && !v.paused) {
+              // If the user explicitly tapped Pause (or tapped the video player to pause), respect it
+              if (matchControlInEventPath(e, "pause")) {
+                window.__rsUserPaused = true;
+                lastUserPauseAt = Date.now();
+                clearPendingAutoplay();
+              } else {
+                // If YouTube pauses right after this player tap, treat it as a deliberate user pause
+                setTimeout(() => {
+                  if (v && v.paused && !v.ended) {
+                    window.__rsUserPaused = true;
+                    lastUserPauseAt = Date.now();
+                    clearPendingAutoplay();
+                  }
+                }, 90);
+              }
+            }
           }
         }
 
@@ -6223,7 +6260,7 @@
 
     const footer = document.createElement("div");
     footer.className = "rs-search-footer";
-    footer.textContent = `RawShuffle v1.7.0 · ${lastEntropySource} · ${formatNumber(playlistTracks.length)} tracks loaded`;
+    footer.textContent = `RawShuffle v1.7.1 · ${lastEntropySource} · ${formatNumber(playlistTracks.length)} tracks loaded`;
 
     modal.appendChild(body);
     modal.appendChild(footer);
@@ -6869,7 +6906,7 @@
     function isInsidePlayerSwipeZone(el) {
       if (!el || !(el instanceof Element)) return false;
       if (el.closest("#rawshuffle-bar, #rawshuffle-search-modal, #rawshuffle-settings-modal")) return false;
-      if (el.closest('input, textarea, select, [role="slider"], .ytp-progress-bar, .ytp-progress-bar-container, .player-controls-bottom, tp-yt-paper-slider, #progress-bar')) {
+      if (el.closest('button, a, input, textarea, select, [role="slider"], .ytp-progress-bar, .ytp-progress-bar-container, .ytm-progress-bar, .progress-bar-line, .scrubber, .player-controls-bottom, .player-control-play-pause-icon, tp-yt-paper-slider, #progress-bar')) {
         return false;
       }
       if (isYouTubeMusic) {
@@ -6947,7 +6984,7 @@
       const dy = t ? t.clientY - startY : 0;
       const dx = t ? t.clientX - startX : 0;
       const dt = Date.now() - startTime;
-      const triggered = dy >= 62 || (dy >= 40 && dt < 260 && dy > Math.abs(dx) * 1.4);
+      const triggered = dy >= 72 || (dy >= 48 && dt < 240 && dy > Math.abs(dx) * 1.5);
 
       resetVisual(el);
       if (triggered) {
@@ -6962,6 +6999,69 @@
       resetVisual(targetEl);
       targetEl = null;
     }, { passive: true, capture: true });
+  }
+
+  function installMobilePlayerPolish() {
+    if (window.__rsMobilePlayerPolishInstalled) return;
+    if (!isMobileYouTube && !(window.__rawshuffleInLiveContainer && isYouTubeMusic)) return;
+    window.__rsMobilePlayerPolishInstalled = true;
+
+    // 1. Mobile-friendly CSS polish for LiveContainer / mobile viewport
+    if (!document.getElementById("rawshuffle-mobile-polish-css")) {
+      const style = document.createElement("style");
+      style.id = "rawshuffle-mobile-polish-css";
+      style.textContent = isYouTubeMusic
+        ? `
+          html, body { max-width: 100vw !important; overflow-x: hidden !important; }
+          ytmusic-player-bar tp-yt-paper-slider#progress-bar,
+          ytmusic-player-bar #progress-bar {
+            padding-top: 8px !important;
+            padding-bottom: 8px !important;
+            touch-action: pan-x !important;
+          }
+          ytmusic-player, ytmusic-player #song-image, ytmusic-player video {
+            touch-action: manipulation !important;
+          }
+        `
+        : `
+          video {
+            touch-action: manipulation !important;
+          }
+          .ytm-progress-bar, .progress-bar-line, .ytp-progress-bar-container {
+            touch-action: pan-x !important;
+          }
+        `;
+      (document.head || document.documentElement).appendChild(style);
+    }
+
+    // 2. Allow clean 1-tap on main YT Music player artwork/video to toggle Play/Pause on iPhone
+    if (isYouTubeMusic && window.__rawshuffleInLiveContainer) {
+      let tapX = 0;
+      let tapY = 0;
+      let tapAt = 0;
+      document.addEventListener("touchstart", (e) => {
+        if (!e.touches || e.touches.length !== 1) return;
+        tapX = e.touches[0].clientX;
+        tapY = e.touches[0].clientY;
+        tapAt = Date.now();
+      }, { passive: true, capture: true });
+
+      document.addEventListener("touchend", (e) => {
+        if (!e.changedTouches || e.changedTouches.length !== 1) return;
+        const dt = Date.now() - tapAt;
+        const dx = Math.abs(e.changedTouches[0].clientX - tapX);
+        const dy = Math.abs(e.changedTouches[0].clientY - tapY);
+        if (dt > 320 || dx > 12 || dy > 12) return;
+        const el = e.target;
+        if (!el || !(el instanceof Element)) return;
+        if (el.closest("#rawshuffle-bar, #rawshuffle-search-backdrop, #rawshuffle-settings-backdrop, button, a, input, tp-yt-paper-slider, #progress-bar, ytmusic-av-toggle, .top-row-buttons")) {
+          return;
+        }
+        if (el.closest("ytmusic-player #song-image, ytmusic-player video, ytmusic-player .html5-video-container, ytmusic-player #song-video")) {
+          togglePlayPause();
+        }
+      }, { passive: true, capture: true });
+    }
   }
 
   window.__rawshuffleMobileControl = {
@@ -7044,6 +7144,7 @@
 
 
   installMobileSwipeToMinify();
+  installMobilePlayerPolish();
   init();
 })();
 
