@@ -83,57 +83,75 @@
     </div>
 
     <div class="step" id="windows-hotkeys">
-      <h2>3. Optional: Windows Background Hotkeys (Keyboard &amp; Mouse Everywhere)</h2>
-      <h3>Why does global unfocused use need an optional helper?</h3>
+      <h2>3. Optional Windows Companion (1 Installer, 3 Independent Toggles)</h2>
+      <p>Installing the tiny, dependency-free <strong>Windows Companion</strong> once unlocks three modular desktop features across <strong>Chrome, Edge, Brave, Vivaldi, Opera, Firefox, and Spotify Desktop</strong>. Every feature has its own independent <strong>ON/OFF</strong> toggle inside the RawShuffle popup—use all three, just one, or none at all:</p>
+      <ul>
+        <li><strong>Windows Background Hotkeys:</strong> Global keyboard &amp; mouse combos anywhere on Windows (even while minimized or gaming).</li>
+        <li><strong>Windows Taskbar Now-Playing Widget:</strong> Clean taskbar pill with song name, live timer, Search, Prev/Play/Next, Refresh, Settings, Compact Mode, and exact active-tab auto-hide.</li>
+        <li><strong>Discord Rich Presence:</strong> Local <em>Listening to YouTube / YouTube Music</em> card with Music Only Mode, Games Take Priority, and live Listen Along button.</li>
+      </ul>
+
+      <h3>Why do unfocused hotkeys need the Windows Companion?</h3>
       <p>Browser extensions live inside a strict sandbox and cannot read keys or mouse buttons outside the browser unless the browser allows it:</p>
       <ul>
         <li><strong>Firefox:</strong> Blocks extensions from receiving <em>any</em> shortcuts when Firefox is minimized or unfocused.</li>
-        <li><strong>Chrome / Edge / Brave:</strong> Allows 4 basic global keyboard shortcuts natively (<kbd>Ctrl+Shift+7</kbd>–<kbd>0</kbd>), but blocks global mouse buttons, <code>F1</code>–<code>F24</code>, Numpad, single keys, and multi-key chords.</li>
+        <li><strong>Chrome / Edge / Brave / Vivaldi / Opera:</strong> Allows 4 basic global keyboard shortcuts natively (<kbd>Ctrl+Shift+7</kbd>–<kbd>0</kbd>), but blocks global mouse buttons, <code>F1</code>–<code>F24</code>, Numpad, single keys, and multi-key chords.</li>
       </ul>
 
-      <h3>Do I need to install the Windows helper?</h3>
+      <h3>Do I need to install the Windows Companion?</h3>
       <table>
         <thead>
           <tr>
             <th>Browser</th>
-            <th>Without Windows Helper</th>
-            <th>Need the Windows Helper?</th>
+            <th>Without Windows Companion</th>
+            <th>With Windows Companion (1 Installer)</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td><strong>Chrome / Edge / Brave / Vivaldi</strong></td>
+            <td><strong>Chrome / Edge / Brave / Vivaldi / Opera</strong></td>
             <td>Custom keyboard &amp; mouse combos work inside media tabs, plus <kbd>Ctrl+Shift+7</kbd>–<kbd>0</kbd> work unfocused out of the box.</td>
-            <td><strong>Optional.</strong> Install it if you want mouse buttons, keyboard+mouse combos (<kbd>Alt+Mouse4</kbd>, <kbd>MiddleClick</kbd>), <kbd>Alt+F5</kbd>–<kbd>F8</kbd>, Numpad, or single keys to work globally while gaming or minimized.</td>
+            <td><strong>Optional.</strong> Unlocks global mouse buttons &amp; chords (<kbd>Alt+Mouse4</kbd>, <kbd>MiddleClick</kbd>, <kbd>Alt+F5</kbd>–<kbd>F8</kbd>), the <strong>Windows Taskbar Widget</strong>, and <strong>Discord Rich Presence</strong>—each toggled independently in the popup.</td>
           </tr>
           <tr>
             <td><strong>Firefox</strong></td>
             <td>Custom keyboard &amp; mouse combos work while focused on your YouTube/Spotify tab (and standard shortcuts work while Firefox is focused).</td>
-            <td><strong>Yes</strong>, if you want keyboard or mouse hotkeys to work while Firefox is minimized or in another app/game.</td>
+            <td><strong>Recommended</strong> if you want unfocused keyboard/mouse hotkeys, the <strong>Windows Taskbar Widget</strong>, or <strong>Discord Rich Presence</strong>.</td>
           </tr>
         </tbody>
       </table>
 
-      <h3>Easy 3-Step Install (Takes 30 Seconds)</h3>
+      <h3>Easy 3-Step Install (Takes 30 Seconds, No Admin Needed)</h3>
       <ol>
         <li>Download and unzip <a href="https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip" target="_blank" rel="noopener noreferrer"><code>rawshuffle-windows-companion.zip</code></a> from the <a href="https://github.com/ZEKEyo/RawShuffle/releases/latest" target="_blank" rel="noopener noreferrer">RawShuffle GitHub Releases page</a>.</li>
-        <li>Double-click <code>Install-Windows-Hotkeys.bat</code>. It installs cleanly to <code>%LOCALAPPDATA%\RawShuffle-Hotkeys</code> (no Administrator password required), so you can safely delete the unzipped Downloads folder afterward.</li>
-        <li>Click the <strong>RawShuffle</strong> toolbar icon, turn <strong>Windows Background Hotkeys</strong> ON, and click <strong>Edit Keybinds</strong> to record any keyboard or mouse combo—changes sync live without restarting.</li>
+        <li>Double-click <code>Install-Windows-Hotkeys.bat</code>. It registers Chrome, Edge, Brave, Vivaldi, Opera, Chromium, and Firefox and installs cleanly to <code>%LOCALAPPDATA%\RawShuffle-Hotkeys</code> (no Administrator password required), so you can safely delete the unzipped Downloads folder afterward.</li>
+        <li>Click the <strong>RawShuffle</strong> toolbar icon and flip ON whichever toggles you want: <strong>Windows Background Hotkeys</strong>, <strong>Show Now-Playing Widget on Taskbar</strong>, and/or <strong>Show YouTube &amp; YT Music on Discord</strong>.</li>
       </ol>
-      <p class="tip">Wheel combos (<kbd>Alt+WheelUp</kbd>/<kbd>Down</kbd>) work inside browser tabs; all keyboard keys, mouse buttons, and keyboard+mouse chords work globally on Windows.</p>
+      <p class="tip">Leaving any toggle OFF keeps that feature completely dormant. Turning all three OFF closes the helper immediately.</p>
+    </div>
+
+    <div class="step" id="taskbar-widget">
+      <h2>4. Optional: Windows Taskbar Now-Playing Widget</h2>
+      <p>A sleek, non-distracting Windows 11-styled taskbar pill (automatically matching Windows Dark or Light taskbar themes) that shows your currently playing song across <strong>YouTube, YouTube Music, Spotify Web, and Spotify Desktop</strong>:</p>
+      <ul>
+        <li><strong>Track Info &amp; Live Controls:</strong> Displays track title, live elapsed/total time (e.g. <code>1:24 / 3:45</code>), razor-thin progress bar, and compact <strong>Search (⌕), Previous (⏮), Play/Pause (⏸/▶), Next (⏭), Refresh (↻), and Settings (⚙)</strong> buttons. Click the title to jump right back to the playing tab or Spotify window, or drag horizontally to position it anywhere on your taskbar.</li>
+        <li><strong>Smart Tab &amp; Fullscreen Auto-Hide:</strong> Automatically hides when you are looking at the exact browser tab playing audio, when Spotify Desktop is focused, or during fullscreen games/videos.</li>
+        <li><strong>Compact Mode &amp; Synced Turn-Off:</strong> Enable <strong>Compact Mode</strong> (in the extension popup or the widget's <code>⚙</code> menu) for a ~37% narrower pill on crowded taskbars, or click <strong>Turn Off Taskbar Widget</strong> inside <code>⚙</code> to disable it in sync with RawShuffle settings.</li>
+        <li><strong>Spotify Desktop (Spicetify) Support:</strong> Syncs automatically over localhost-only <code>127.0.0.1:41937</code> whenever a browser companion is running—or double-click <code>Start-Taskbar-Widget.bat</code> in <code>%LOCALAPPDATA%\RawShuffle-Hotkeys</code> to run it with Spotify Desktop even when no browser is open.</li>
+      </ul>
     </div>
 
     <div class="step" id="discord-rpc">
-      <h2>4. Optional: Discord Rich Presence (YouTube &amp; YouTube Music)</h2>
+      <h2>5. Optional: Discord Rich Presence (YouTube &amp; YouTube Music)</h2>
       <p>Show <strong>Listening to YouTube</strong> or <strong>Listening to YouTube Music</strong> on your Discord profile with live song progress, a subtle <em>via RawShuffle</em> corner badge, and a timestamped <strong>Listen Along</strong> button—without touching Spotify (Discord already handles Spotify natively).</p>
       <ul>
         <li><strong>Strict Music Only Mode (ON by default):</strong> Automatically hides podcasts, gaming clips/montages, reactions, reviews, tutorials, vlogs, and YouTube Shorts—even inside shuffled playlists or when a video uses background music.</li>
         <li><strong>Games Take Priority (ON by default):</strong> Automatically pauses YouTube / YouTube Music presence whenever a video game is open (fullscreen, borderless, or minimized) using read-only Windows APIs (zero game process access), and restores it the moment you close the game.</li>
-        <li><strong>Independent of Hotkeys:</strong> Uses the same local Windows Companion over <code>\.\pipe\discord-ipc-*</code> with zero Discord account login. If you leave <strong>Windows Background Hotkeys</strong> OFF, no hotkeys or key checks run at all.</li>
+        <li><strong>Independent of Hotkeys &amp; Taskbar Widget:</strong> Uses the same local Windows Companion over <code>\\.\pipe\discord-ipc-*</code> with zero Discord account login. Each of the 3 companion features has its own toggle in the popup.</li>
       </ul>
       <h3>Quick Setup (Zero Config)</h3>
       <ol>
-        <li>Install the Windows Companion from <a href="https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip" target="_blank" rel="noopener noreferrer"><code>rawshuffle-windows-companion.zip</code></a> (skip if you already installed it for Hotkeys).</li>
+        <li>Install the Windows Companion from <a href="https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip" target="_blank" rel="noopener noreferrer"><code>rawshuffle-windows-companion.zip</code></a> (skip if you already installed it for Hotkeys or the Taskbar Widget).</li>
         <li>Open the <strong>RawShuffle</strong> popup and flip <strong>Show YouTube &amp; YT Music on Discord</strong> ON — it connects automatically to your local Discord desktop app with zero Discord login. <em>(Optional: click <strong>Custom IDs</strong> if you ever want to use your own Discord Developer Portal Application IDs.)</em></li>
       </ol>
       <p class="tip">Note: Discord displays the clickable <strong>Listen Along</strong> button to friends viewing your profile (refreshing every 25 seconds so friends jump right to your live timestamp); Discord hides buttons on your own local preview.</p>
@@ -142,12 +160,12 @@
     </div>
 
     <div class="step safe-box">
-      <h2>Security &amp; How the Windows Hotkeys Helper Works</h2>
+      <h2>Security &amp; How the Windows Companion Works</h2>
       <ul>
-        <li><strong>Not a keylogger &amp; zero game latency:</strong> Uses <strong>zero</strong> low-level OS input hooks (<code>WH_KEYBOARD_LL</code> / <code>WH_MOUSE_LL</code>). Standard keyboard combos use Windows' built-in <code>RegisterHotKey</code> API, and mouse buttons, single keys, or multi-key chords use targeted <code>GetAsyncKeyState</code> checks strictly for your 4 configured bindings—never logging typing, passwords, or unconfigured keys.</li>
-        <li><strong>What the .bat file does:</strong> Checks for Python 3, installs the plain-text helper to <code>%LOCALAPPDATA%\RawShuffle-Hotkeys</code>, and writes user-only registry entries under <code>HKCU</code> so your browser can launch it. Never asks for Administrator privileges.</li>
-        <li><strong>Zero internet &amp; zero third-party packages:</strong> Runs 100% offline using only Python's standard library and communicates strictly over a local <code>stdio</code> pipe.</li>
-        <li><strong>No always-on background service:</strong> Starts only when your browser opens with the switch ON, and exits immediately when you close your browser or turn the switch OFF.</li>
+        <li><strong>Not a keylogger &amp; zero game latency:</strong> Uses <strong>zero</strong> low-level OS input hooks (<code>WH_KEYBOARD_LL</code> / <code>WH_MOUSE_LL</code>) and zero <code>explorer.exe</code> injection. Standard keyboard combos use Windows' built-in <code>RegisterHotKey</code> API, and mouse buttons, single keys, or multi-key chords use targeted <code>GetAsyncKeyState</code> checks strictly for your 4 configured bindings—never logging typing, passwords, or unconfigured keys.</li>
+        <li><strong>What the .bat file does:</strong> Checks for Python 3, installs the plain-text helper to <code>%LOCALAPPDATA%\RawShuffle-Hotkeys</code>, and writes user-only registry entries under <code>HKCU</code> for Chrome, Edge, Brave, Vivaldi, Opera, Chromium, and Firefox. Never asks for Administrator privileges.</li>
+        <li><strong>Zero internet &amp; zero third-party packages:</strong> Runs 100% locally in Python isolated mode (<code>-I</code>) using only Python's standard library (<code>ctypes</code>, <code>tkinter</code>, <code>http.server</code> on loopback-only <code>127.0.0.1:41937</code> when the Taskbar Widget is enabled, and local <code>stdio</code> / Discord IPC pipes).</li>
+        <li><strong>No always-on background service:</strong> Nothing is added to Windows Startup. Your browser launches the helper only when at least one of its 3 toggles (Hotkeys, Taskbar Widget, or Discord RPC) is ON, and exits immediately when you close your browser or turn all three toggles OFF.</li>
         <li><strong>1-click uninstall:</strong> Double-click <code>Uninstall-Windows-Hotkeys.bat</code> inside <code>%LOCALAPPDATA%\RawShuffle-Hotkeys</code> to remove both the registry entries and the entire folder.</li>
       </ul>
     </div>
@@ -210,7 +228,7 @@
     </div>
 
     <p class="tip" style="text-align:center; margin-top:24px;">
-      RawShuffle v1.6.6 · <a href="https://github.com/ZEKEyo/RawShuffle" target="_blank" rel="noopener noreferrer" style="color:#38bdf8; text-decoration:none;">View Source &amp; Releases on GitHub</a>
+      RawShuffle v1.7.0 · <a href="https://github.com/ZEKEyo/RawShuffle" target="_blank" rel="noopener noreferrer" style="color:#38bdf8; text-decoration:none;">View Source &amp; Releases on GitHub</a>
     </p>
   </div>
 </body>

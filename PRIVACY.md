@@ -1,6 +1,6 @@
 # Privacy Policy — RawShuffle
 
-**Effective Date:** December 13, 2026  
+**Effective Date:** December 15, 2026  
 **Product:** RawShuffle — True Random Playlist Shuffle (Chrome Web Store ID: `kpgjodgagibnijgjbedbfpnmddijijdh`, Microsoft Edge Add-ons ID: `ifnjccbiadefmpkbdlihamcfdpahbhcm`, Mozilla Firefox Add-ons, and companion extensions)  
 **Developer:** Ezekiel Motz (`ZEKEyo`)
 
@@ -13,7 +13,7 @@
 
 ### Local Settings & Session Data
 RawShuffle uses your browser's built-in `storage` API and page `sessionStorage` solely to store:
-- Your extension preferences (RawShuffle ON/OFF state, Auto-Disable Native Shuffle, Reduce Session Repeats, optional Lava Lamp Randomness toggle, optional Spotify Web toggle, floating bar position, and hotkey configuration).
+- Your extension preferences (RawShuffle ON/OFF state, Auto-Disable Native Shuffle, Reduce Session Repeats, optional Lava Lamp Randomness toggle, optional Spotify Web toggle, floating bar position, hotkey configuration, and optional Windows Companion toggles for Hotkeys, Taskbar Widget, and Discord Rich Presence).
 - Temporary, session-only playlist indexes, play counts, and shuffle history so that **Previous**, **Next**, and **Instant Playlist Search** work smoothly while you listen.
 
 This data stays exclusively on your device and is never sent to any external server.
@@ -32,7 +32,7 @@ RawShuffle uses your browser's own active session solely to fetch additional pag
 - **`storage`:** Saves your local settings on your device.
 - **`tabs`:** Identifies open YouTube, YouTube Music, or Spotify Web tabs so the popup and custom keyboard/mouse hotkeys control the active media tab.
 - **`scripting`:** Dynamically registers optional Spotify Web scripts on `open.spotify.com` only after you explicitly turn on **Spotify Web** and grant site permission.
-- **`nativeMessaging` (Optional):** Requested only if you enable the optional local Windows Companion (Background Hotkeys and/or Discord Rich Presence). The helper uses zero low-level OS input hooks (`RegisterHotKey` + targeted `GetAsyncKeyState` strictly for your 4 configured bindings) and communicates exclusively over a local `stdio` pipe on your PC (and locally with your desktop Discord client via `\\.\pipe\discord-ipc-*` if Discord Rich Presence is enabled) with zero internet access and zero Discord account login. When Discord Rich Presence is enabled on regular `youtube.com`, the browser extension may perform anonymous, cookie-free (`credentials: "omit"`) lookups against `www.youtube.com` and `music.youtube.com` solely to verify whether a video is music and confirm accurate artist/title credits.
+- **`nativeMessaging` (Optional):** Requested only if you enable one or more of the three independent Windows Companion toggles (**Windows Background Hotkeys**, **Windows Taskbar Widget**, and/or **Discord Rich Presence**). The helper uses zero low-level OS input hooks (`RegisterHotKey` + targeted `GetAsyncKeyState` strictly for your 4 configured bindings) and zero `explorer.exe` injection, and communicates exclusively on your local PC via a `stdio` pipe, local Discord IPC (`\\.\pipe\discord-ipc-*` if Discord Rich Presence is enabled), and a loopback-only `127.0.0.1:41937` bridge (with strict Origin validation if the Taskbar Widget is enabled for multi-browser / Spotify Desktop sync)—with zero external internet access and zero Discord account login. When Discord Rich Presence is enabled on regular `youtube.com`, the browser extension may perform anonymous, cookie-free (`credentials: "omit"`) lookups against `www.youtube.com` and `music.youtube.com` solely to verify whether a video is music and confirm accurate artist/title credits.
 - **Host Permissions (`youtube.com`, `m.youtube.com`, `music.youtube.com`, `csprng.xyz`, and optional `open.spotify.com` — never wildcard `https://*/*`):** Restricted strictly to the streaming websites you use with RawShuffle and the optional entropy endpoint described below.
 
 ---

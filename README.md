@@ -55,23 +55,45 @@ Every GitHub Release automatically builds and attaches all **9 platform assets**
 
 ---
 
+## Windows Companion: 1 Installer, 3 Independent Toggles
+Installing [`rawshuffle-windows-companion.zip`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip) once (no Administrator password required) unlocks **three modular Windows desktop features** across **Chrome, Edge, Brave, Vivaldi, Opera, Firefox, and Spotify Desktop**:
+
+1. **Windows Background Hotkeys** — global keyboard & mouse button combos (`Alt+F5`–`F8`, `Alt+Mouse4`, `MiddleClick`, etc.) while minimized or gaming.
+2. **Windows Taskbar Now-Playing Widget** — clean, dark/light-adaptive Windows 11 taskbar pill with track name, live elapsed/total time, Search, Prev/Play/Next, Refresh, Settings, Compact Mode, and exact active-tab auto-hide.
+3. **Discord Rich Presence** — local *Listening to YouTube / YouTube Music* card with Music Only Mode, Games Take Priority, and live Listen Along button.
+
+Each of the three features has its own **independent ON/OFF toggle** inside the RawShuffle browser popup (all OFF by default). Leaving any portion OFF keeps it completely dormant, and turning all three OFF closes the helper immediately.
+
+### 3-Step Companion Setup (No Admin Required)
+1. **Download & Unzip** [`rawshuffle-windows-companion.zip`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip) from [Releases](https://github.com/ZEKEyo/RawShuffle/releases/latest) (or use the [`companion/`](companion/) folder).
+2. **Double-click `Install-Windows-Hotkeys.bat`** — installs cleanly to `%LOCALAPPDATA%\RawShuffle-Hotkeys` and registers Chrome, Edge, Brave, Vivaldi, Opera, Chromium, and Firefox under `HKCU` (zero admin rights needed).
+3. Open the **RawShuffle** popup and turn ON whichever toggles you want: **Windows Background Hotkeys**, **Show Now-Playing Widget on Taskbar**, and/or **Show YouTube & YT Music on Discord**.
+
+---
+
 ## Universal Keyboard & Mouse Hotkeys (`Alt+F5`–`F8`, `Alt+Mouse4`, `MiddleClick`, etc.)
 Want to skip or pause YouTube or Spotify Web while your browser is minimized or while playing a full-screen game?
 
 | Browser | Without Windows Helper | Need the Windows Helper? |
 | :--- | :--- | :--- |
-| **Chrome / Edge / Brave / Vivaldi** | Custom keyboard & mouse combos work inside media tabs, plus `Ctrl+Shift+7`–`0` work unfocused out of the box. | **Optional.** Install it if you want mouse buttons, keyboard+mouse chords (`Alt+Mouse4`, `MiddleClick`, `Mouse4+Mouse5`), `Alt+F5`–`F8`, Numpad, or single keys globally while minimized or gaming. |
+| **Chrome / Edge / Brave / Vivaldi / Opera** | Custom keyboard & mouse combos work inside media tabs, plus `Ctrl+Shift+7`–`0` work unfocused out of the box. | **Optional.** Install it if you want mouse buttons, keyboard+mouse chords (`Alt+Mouse4`, `MiddleClick`, `Mouse4+Mouse5`), `Alt+F5`–`F8`, Numpad, or single keys globally while minimized or gaming. |
 | **Firefox** | Custom keyboard & mouse combos work inside media tabs (and standard shortcuts work while Firefox is active). | **Yes**, if you want keyboard or mouse hotkeys to work while Firefox is minimized or unfocused. |
 
-### 3-Step Setup (No Admin Required)
-1. **Download & Unzip** [`rawshuffle-windows-companion.zip`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip) from [Releases](https://github.com/ZEKEyo/RawShuffle/releases/latest) (or use the `companion/` folder).
-2. **Double-click `Install-Windows-Hotkeys.bat`** — installs cleanly to `%LOCALAPPDATA%\RawShuffle-Hotkeys` and registers Chrome, Edge, Brave, and Firefox under `HKCU` (zero admin rights needed).
-3. Open the **RawShuffle** popup, flip **Windows Background Hotkeys** **ON**, and click **Edit Keybinds** to record any keyboard + mouse combo (syncs live with no restart).
+Click **Edit Keybinds** in the popup to record any keyboard + mouse combo—changes sync live with no restart.
 
-### Security Summary
+---
+
+## Windows Taskbar Now-Playing Widget
+Turn on **Show Now-Playing Widget on Taskbar** in the RawShuffle popup for a clean, non-distracting Windows 11-styled taskbar pill matching Windows Dark/Light mode:
+- **Track Info & Controls:** Displays track title, live elapsed/total timer (`1:24 / 3:45`), razor-thin progress bar, and 1-click **Search (`⌕`), Previous (`⏮`), Play/Pause (`⏸`/`▶`), Next (`⏭`), Refresh (`↻`), and Settings (`⚙`)** buttons. Click the title to jump right back to the playing tab or Spotify window, or drag horizontally to place it anywhere along the taskbar.
+- **Exact Active-Tab & Fullscreen Auto-Hide:** Automatically hides when you are looking at the exact browser tab playing audio, when Spotify Desktop is focused, or during fullscreen games/videos.
+- **Compact Mode & Synced Turn-Off:** Toggle **Compact Mode** (in the popup or the widget's `⚙` menu) for a ~37% narrower pill on crowded taskbars, or click **Turn Off Taskbar Widget** inside `⚙` to disable it in sync with RawShuffle settings.
+- **Works Across All Supported Browsers & Spotify Desktop:** Supports Chrome, Edge, Brave, Vivaldi, Opera, Firefox (YouTube, YT Music, Spotify Web) and **Spotify Desktop** (`RawShuffle-Spicetify`) via localhost-only `127.0.0.1:41937`. Using Spotify Desktop without a browser open? Run `Start-Taskbar-Widget.bat` inside `%LOCALAPPDATA%\RawShuffle-Hotkeys`.
+
+### Companion Security Summary
 Every file in [`companion/`](companion/) is readable plain text using only Python 3's standard library:
-- **Not a keylogger & zero game latency:** Uses `user32.RegisterHotKey()` for standard keyboard combos and targeted `GetAsyncKeyState()` checks *only* for your 4 configured mouse/chord bindings—zero low-level OS hooks (`WH_KEYBOARD_LL`/`WH_MOUSE_LL`).
-- **Zero internet, isolated Python (`-I`), & strict input validation:** Runs in Python isolated mode (`-I`), enforces bounded local `stdio` frames, strictly validates YouTube video IDs and thumbnail hosts, and exits immediately when your browser closes or both toggles are OFF.
+- **Not a keylogger, zero game latency & zero `explorer.exe` injection:** Uses `user32.RegisterHotKey()` for standard keyboard combos and targeted `GetAsyncKeyState()` checks *only* for your 4 configured mouse/chord bindings—zero low-level OS hooks (`WH_KEYBOARD_LL`/`WH_MOUSE_LL`).
+- **Zero internet, isolated Python (`-I`), & strict input validation:** Runs in Python isolated mode (`-I`), communicates strictly over local `stdio`, Discord IPC (`\\.\pipe\discord-ipc-*`), and loopback-only `127.0.0.1:41937` (with strict Origin checks when the Taskbar Widget is enabled), strictly validates YouTube video IDs and thumbnail hosts, and exits immediately when your browser closes or all three toggles are OFF.
 - **1-click uninstall:** Double-click `Uninstall-Windows-Hotkeys.bat` inside `%LOCALAPPDATA%\RawShuffle-Hotkeys`.
 
 ---

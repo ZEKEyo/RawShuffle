@@ -1,6 +1,12 @@
-# RawShuffle — Windows Companion (Hotkeys + Discord Rich Presence + Taskbar Widget)
+# RawShuffle — Windows Companion (Hotkeys + Taskbar Widget + Discord Rich Presence)
 
-Want global keyboard & mouse hotkeys, local Discord Rich Presence, or a clean **Windows Taskbar Now-Playing Widget** across **Chrome, Edge, Brave, Vivaldi, Opera, Firefox, and Spotify Desktop**? This tiny, dependency-free Python helper enables all three—completely modular and opt-in.
+**One tiny installer (`Install-Windows-Hotkeys.bat`, zero Admin needed)** unlocks **three independent Windows features** across **Chrome, Edge, Brave, Vivaldi, Opera, Firefox, and Spotify Desktop**:
+
+1. **Windows Background Hotkeys** — Global keyboard & mouse combos (`Alt+F5`–`F8`, `Alt+Mouse4`, `MiddleClick`, `Mouse4+Mouse5`, Numpad, `F1`–`F24`) while minimized or gaming.
+2. **Windows Taskbar Now-Playing Widget** — Subtle Windows 11-styled taskbar pill with track title, elapsed/total time, Search, Prev/Play/Next, Refresh, Settings, Compact Mode, and exact active-tab auto-hide.
+3. **Discord Rich Presence** — Local *Listening to YouTube / YouTube Music* card with Music Only Mode, Games Take Priority, and live Listen Along button.
+
+Every one of the three features has its own **independent ON/OFF toggle** inside the RawShuffle browser popup (all OFF by default)—turn on only what you want, and anything left OFF stays completely dormant.
 
 ## Why Can't This Just Run Inside the Extension?
 Browser extensions live inside a strict security sandbox and cannot listen to your keyboard or mouse outside the browser unless the browser explicitly allows it:
@@ -45,16 +51,17 @@ You should never run a `.bat` or `.py` file without knowing exactly what it does
 
 - **What `Install-Windows-Hotkeys.bat` & `install_windows.ps1` do:**
   - Checks whether Python 3 is installed on your PC.
+  - Copies `rawshuffle_companion.py`, `taskbar_widget.py`, `Start-Taskbar-Widget.bat`, and uninstall scripts into `%LOCALAPPDATA%\RawShuffle-Hotkeys`.
   - Writes local Native Messaging JSON manifests (`com.rawshuffle.companion.firefox.json` and `.chrome.json`) pointing to `run_companion.bat`.
-  - Adds user-level registry keys under `HKCU:\Software\...\NativeMessagingHosts\com.rawshuffle.companion` for Chrome, Edge, Brave, and Firefox.
+  - Adds user-level registry keys under `HKCU:\Software\...\NativeMessagingHosts\com.rawshuffle.companion` for Chrome, Edge, Brave, Vivaldi, Opera, Chromium, and Firefox.
   - **No Administrator privileges** are ever requested or used, and no system files are modified.
-- **Not a keylogger & zero game latency:**
-  - `rawshuffle_companion.py` uses **zero low-level keyboard/mouse hooks** (`WH_KEYBOARD_LL` / `WH_MOUSE_LL`).
+- **Not a keylogger, zero game latency & zero `explorer.exe` injection:**
+  - `rawshuffle_companion.py` uses **zero low-level keyboard/mouse hooks** (`WH_KEYBOARD_LL` / `WH_MOUSE_LL`) and `taskbar_widget.py` never injects into `explorer.exe`.
   - Standard keyboard combos use Windows' built-in `user32.RegisterHotKey()`. Mouse buttons, keyboard+mouse combos, single keys, and multi-key chords use targeted `GetAsyncKeyState()` checks **strictly for the exact configured keys in `config.json`** — it never logs typing, passwords, or unconfigured keys, and adds zero mouse input latency in games.
 - **Zero internet access & zero third-party packages:**
-  - Uses only Python's built-in standard library (`ctypes`, `json`, `os`, `re`, `struct`, `threading`, `time`, `urllib.parse`, `uuid`) and launches in Python isolated mode (`-I`).
-  - Makes **zero** network requests and collects zero telemetry. It communicates exclusively with your browser over a local `stdio` pipe.
+  - Uses only Python's built-in standard library (`ctypes`, `tkinter`, `http.server`, `json`, `os`, `re`, `struct`, `threading`, `time`, `urllib`, `uuid`) and launches in Python isolated mode (`-I`).
+  - Makes **zero** external network requests and collects zero telemetry. It communicates exclusively over local `stdio`, local Discord IPC (`\\.\pipe\discord-ipc-*`), and a loopback-only `127.0.0.1:41937` bridge (with strict Origin checks) when the Taskbar Widget is enabled.
 - **No always-on background service:**
-  - Nothing is added to Windows Startup. Your browser starts the helper automatically only when **Windows Background Hotkeys** or **Discord Rich Presence** is ON, and Windows closes it immediately when you close your browser or turn both toggles OFF.
+  - Nothing is added to Windows Startup. Your browser starts the helper automatically only when at least one of its 3 toggles (**Windows Background Hotkeys**, **Windows Taskbar Widget**, or **Discord Rich Presence**) is ON, and Windows closes it immediately when you close your browser or turn all three toggles OFF.
 - **Clean 1-click uninstall:**
   - Double-click `Uninstall-Windows-Hotkeys.bat` (inside `%LOCALAPPDATA%\RawShuffle-Hotkeys`) to delete both the `HKCU` registry entries and the entire installed folder automatically.

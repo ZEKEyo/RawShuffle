@@ -460,7 +460,7 @@
       <nav class="nav-links" aria-label="Primary">
         <a href="#downloads">Downloads</a>
         <a href="#features" class="hide-sm">Features</a>
-        <a href="#discord-rpc" class="hide-sm">Discord RPC</a>
+        <a href="#windows-companion" class="hide-sm">Windows Companion</a>
         <a href="./privacy.html">Privacy Policy</a>
         <a href="https://github.com/ZEKEyo/RawShuffle" target="_blank" rel="noopener noreferrer">GitHub</a>
       </nav>
@@ -511,13 +511,13 @@
             <span class="tag">Extensions</span>
           </div>
           <p>
-            Full <code>1..N</code> playlist indexing for Public, Unlisted, Private, and Liked playlists on YouTube, YouTube Music, and optional Spotify Web, plus universal keyboard &amp; mouse hotkeys, optional Discord Rich Presence (with Music Only Mode), and Instant Playlist Search.
+            Full <code>1..N</code> playlist indexing for Public, Unlisted, Private, and Liked playlists on YouTube, YouTube Music, and optional Spotify Web, plus Instant Playlist Search and the optional 3-in-1 Windows Companion (Global Hotkeys, Taskbar Now-Playing Widget, and Discord Rich Presence—each with its own toggle).
           </p>
           <div class="dl-list">
             <a class="dl-chip primary-chip" href="https://chromewebstore.google.com/detail/kpgjodgagibnijgjbedbfpnmddijijdh" target="_blank" rel="noopener noreferrer">Chrome Web Store</a>
             <a class="dl-chip" href="https://microsoftedge.microsoft.com/addons/detail/rawshuffle-%E2%80%94-true-random-/ifnjccbiadefmpkbdlihamcfdpahbhcm" target="_blank" rel="noopener noreferrer">Edge Add-ons</a>
             <a class="dl-chip" href="https://addons.mozilla.org/firefox/addon/rawshuffle/" target="_blank" rel="noopener noreferrer">Firefox Add-ons</a>
-            <a class="dl-chip" href="https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip" target="_blank" rel="noopener noreferrer">Windows Companion (Hotkeys + Discord)</a>
+            <a class="dl-chip" href="https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip" target="_blank" rel="noopener noreferrer">Windows Companion (Hotkeys + Taskbar + Discord)</a>
           </div>
         </article>
 
@@ -541,7 +541,7 @@
             <span class="tag">0 SideStore Slots</span>
           </div>
           <p>
-            Use the Safari Userscript (zero expiration), the standalone LiveContainer app (YouTube &amp; YouTube Music tabs) with PiP and background playback, or zero-substrate <code>.dylib</code> tweaks for native YouTube &amp; Spotify IPAs.
+            Use the Safari Userscript (zero expiration), the standalone LiveContainer app (YouTube &amp; YouTube Music tabs with PiP, SPA Back/Forward, and swipe-down video minify), or zero-substrate <code>.dylib</code> tweaks with built-in playlist search (<code>🔍</code>) for native YouTube &amp; Spotify IPAs.
           </p>
           <div class="dl-list">
             <a class="dl-chip primary-chip" href="https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffle.user.js" target="_blank" rel="noopener noreferrer">RawShuffle.user.js</a>
@@ -557,7 +557,7 @@
             <span class="tag">Spicetify</span>
           </div>
           <p>
-            Use the dedicated Spicetify extension for the official Spotify Desktop app (Windows, macOS, Linux) with true CSPRNG shuffling, Smart Shuffle blocking, and live Play/Pause controls.
+            Use the dedicated Spicetify extension for the official Spotify Desktop app (Windows, macOS, Linux) with true CSPRNG shuffling, Smart Shuffle blocking, live Play/Pause controls, and optional Windows Taskbar Widget sync via the Windows Companion.
           </p>
           <div class="dl-list">
             <a class="dl-chip primary-chip" href="https://github.com/ZEKEyo/RawShuffle-Spicetify" target="_blank" rel="noopener noreferrer">RawShuffle-Spicetify Repo</a>
@@ -589,7 +589,7 @@
         <div class="card card-feature">
           <div class="feature-icon" aria-hidden="true">🔍</div>
           <h3>Instant Playlist Search</h3>
-          <p>Filter every loaded track in memory by title, artist, channel, album, or <code>#number</code> and jump straight to it.</p>
+          <p>Filter every loaded track in memory by title, artist, channel, album, or <code>#number</code> across desktop browsers, mobile apps, iOS <code>.dylib</code> tweaks, and the Windows Taskbar Widget.</p>
         </div>
 
         <div class="card card-feature">
@@ -599,33 +599,61 @@
         </div>
 
         <div class="card card-feature">
-          <div class="feature-icon" aria-hidden="true">⧉</div>
-          <h3>Keyboard &amp; Mouse Hotkeys, PiP &amp; Floating Bar</h3>
-          <p>Bind almost any keyboard + mouse combo (in-tab or globally via the zero-hook Windows helper), plus a movable <code>⏮ ⏸ ⏭</code> bar, Picture-in-Picture, and CarPlay/Media Session support.</p>
+          <div class="feature-icon" aria-hidden="true">🖥️</div>
+          <h3>Windows Taskbar Widget</h3>
+          <p>Clean, dark/light-adaptive Windows 11 taskbar pill with track name, live timer, Search, Prev/Play/Next, Refresh, Settings, Compact Mode, and exact active-tab auto-hide.</p>
         </div>
 
         <div class="card card-feature">
-          <div class="feature-icon" aria-hidden="true">🛡️</div>
-          <h3>No Native Shuffle Hijacks</h3>
-          <p>Automatically disables native YouTube Shuffle and Spotify Smart Shuffle, and auto-confirms blocking &ldquo;Continue watching?&rdquo; prompts.</p>
+          <div class="feature-icon" aria-hidden="true">⧉</div>
+          <h3>Keyboard &amp; Mouse Hotkeys &amp; PiP</h3>
+          <p>Bind almost any keyboard + mouse combo (in-tab or globally via the zero-hook Windows helper), plus a movable <code>⏮ ⏸ ⏭</code> bar, Picture-in-Picture, and swipe-down minify on mobile.</p>
         </div>
       </div>
     </section>
 
-    <section id="discord-rpc">
-      <div class="section-header">
-        <h2>Desktop Discord Rich Presence &amp; Game-Priority Guide</h2>
-        <p>Show <strong>Listening to YouTube</strong> or <strong>Listening to YouTube Music</strong> on Discord locally via the Windows Companion&mdash;with zero Discord login and zero Spotify conflicts.</p>
+    <section id="windows-companion">
+      <div id="discord-rpc" class="section-header">
+        <h2>Windows Companion: 1 Installer, 3 Independent Toggles</h2>
+        <p>Run <code>Install-Windows-Hotkeys.bat</code> once (no Admin required) to unlock three modular desktop features across Chrome, Edge, Brave, Vivaldi, Opera, Firefox, and Spotify Desktop. Each feature has its own independent <strong>ON/OFF</strong> toggle in the RawShuffle extension popup&mdash;turn on only what you want, and anything left OFF stays completely dormant.</p>
       </div>
 
       <div class="grid-2">
+        <article class="card" id="taskbar-widget">
+          <div class="card-top">
+            <h3>1. Windows Taskbar Now-Playing Widget</h3>
+            <span class="tag">Normal &amp; Compact</span>
+          </div>
+          <p>
+            A subtle, non-distracting Windows 11-styled taskbar pill matching Windows Dark/Light mode. Shows track title, live elapsed/total time, progress bar, and 1-click <strong>Search, Previous, Play/Pause, Next, Refresh, and Settings</strong>. Automatically hides when viewing the exact playing browser tab, Spotify Desktop window, or fullscreen apps/games&mdash;with <strong>Compact Mode</strong> for tighter taskbars and a synced <strong>Turn Off Widget</strong> button.
+          </p>
+          <div class="dl-list">
+            <a class="dl-chip primary-chip" href="https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip" target="_blank" rel="noopener noreferrer">Download Windows Companion</a>
+            <a class="dl-chip" href="https://github.com/ZEKEyo/RawShuffle/blob/main/companion/README.md#optional-windows-taskbar-now-playing-widget" target="_blank" rel="noopener noreferrer">Taskbar Widget Guide</a>
+          </div>
+        </article>
+
         <article class="card">
           <div class="card-top">
-            <h3>YouTube &amp; YT Music Rich Presence</h3>
+            <h3>2. Global Keyboard &amp; Mouse Hotkeys</h3>
+            <span class="tag">Zero OS Hooks</span>
+          </div>
+          <p>
+            Control YouTube, YouTube Music, or Spotify Web while minimized or gaming using almost any keyboard or mouse combo (<code>Alt+F5</code>&ndash;<code>F8</code>, <code>Alt+Mouse4</code>, <code>MiddleClick</code>, <code>Mouse4+Mouse5</code>, Numpad, <code>F1</code>&ndash;<code>F24</code>). Uses zero low-level OS hooks (<code>RegisterHotKey</code> + targeted checks only for your 4 configured bindings) so it adds zero game latency.
+          </p>
+          <div class="dl-list">
+            <a class="dl-chip primary-chip" href="https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip" target="_blank" rel="noopener noreferrer">Download Windows Companion</a>
+            <a class="dl-chip" href="https://github.com/ZEKEyo/RawShuffle/blob/main/companion/README.md" target="_blank" rel="noopener noreferrer">Companion &amp; Security Docs</a>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-top">
+            <h3>3. YouTube &amp; YT Music Discord RPC</h3>
             <span class="tag">Zero Config</span>
           </div>
           <p>
-            Displays live song progress, corroborated artist/title parsing, a subtle <code>via RawShuffle</code> badge, a live-updating (25s) <strong>Listen Along</strong> timestamp button, strict <strong>Music Only Mode</strong> (hides podcasts, gaming clips, reactions &amp; Shorts even inside playlists), and <strong>Games Take Priority</strong>.
+            Displays <strong>Listening to YouTube / YouTube Music</strong> locally over Discord IPC with zero login, live progress bar, smart artist/title parsing, a subtle <code>via RawShuffle</code> badge, a live-updating (25s) <strong>Listen Along</strong> timestamp button, strict <strong>Music Only Mode</strong>, and <strong>Games Take Priority</strong>.
           </p>
           <div class="dl-list">
             <a class="dl-chip primary-chip" href="https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip" target="_blank" rel="noopener noreferrer">Download Windows Companion</a>

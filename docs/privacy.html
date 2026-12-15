@@ -92,7 +92,7 @@
   <main>
     <h1>Privacy Policy — RawShuffle</h1>
     <div class="meta">
-      <strong>Effective Date:</strong> December 13, 2026<br />
+      <strong>Effective Date:</strong> December 15, 2026<br />
       <strong>Product:</strong> RawShuffle — True Random Playlist Shuffle (Chrome Web Store ID: <code>kpgjodgagibnijgjbedbfpnmddijijdh</code>, Microsoft Edge Add-ons ID: <code>ifnjccbiadefmpkbdlihamcfdpahbhcm</code>, Mozilla Firefox Add-ons)<br />
       <strong>Developer:</strong> Ezekiel Motz (<code>ZEKEyo</code>)
     </div>
@@ -106,7 +106,7 @@
     <h3>Local Settings &amp; Session Data</h3>
     <p>RawShuffle uses your browser's built-in <code>storage</code> API and page <code>sessionStorage</code> solely to save:</p>
     <ul>
-      <li>Your extension preferences (RawShuffle ON/OFF state, Auto-Disable Native Shuffle, Reduce Session Repeats, optional Lava Lamp Randomness toggle, optional Spotify Web toggle, floating bar position, and hotkey configuration).</li>
+      <li>Your extension preferences (RawShuffle ON/OFF state, Auto-Disable Native Shuffle, Reduce Session Repeats, optional Lava Lamp Randomness toggle, optional Spotify Web toggle, floating bar position, hotkey configuration, and optional Windows Companion toggles for Hotkeys, Taskbar Widget, and Discord Rich Presence).</li>
       <li>Temporary, session-only playlist indexes, play counts, and shuffle history so that <strong>Previous</strong>, <strong>Next</strong>, and <strong>Instant Playlist Search</strong> work smoothly while you listen.</li>
     </ul>
     <p>This data stays exclusively on your device and is never sent to any external server.</p>
@@ -125,7 +125,7 @@
       <li><code>storage</code> — Saves your local preferences on your device.</li>
       <li><code>tabs</code> — Identifies open YouTube, YouTube Music, or Spotify Web tabs so the popup and custom keyboard/mouse hotkeys control the active media tab.</li>
       <li><code>scripting</code> — Dynamically registers optional Spotify Web support on <code>open.spotify.com</code> only after you explicitly enable Spotify Web and grant site permission.</li>
-      <li><code>nativeMessaging</code> (Optional) — Requested only if you enable the optional local Windows Companion (Background Hotkeys and/or Discord Rich Presence). Uses zero low-level OS input hooks (<code>RegisterHotKey</code> + targeted <code>GetAsyncKeyState</code> strictly for your 4 configured bindings) and communicates exclusively over a local <code>stdio</code> pipe on your PC (and locally with your desktop Discord client via <code>\\.\pipe\discord-ipc-*</code> if Discord Rich Presence is enabled) with zero internet access and zero Discord account login. When Discord Rich Presence is enabled on regular <code>youtube.com</code>, the browser extension may perform anonymous, cookie-free (<code>credentials: "omit"</code>) lookups against <code>www.youtube.com</code> and <code>music.youtube.com</code> solely to verify whether a video is music and confirm accurate artist/title credits.</li>
+      <li><code>nativeMessaging</code> (Optional) — Requested only if you enable one or more of the three independent Windows Companion toggles (<strong>Windows Background Hotkeys</strong>, <strong>Windows Taskbar Widget</strong>, and/or <strong>Discord Rich Presence</strong>). Uses zero low-level OS input hooks (<code>RegisterHotKey</code> + targeted <code>GetAsyncKeyState</code> strictly for your 4 configured bindings) and zero <code>explorer.exe</code> injection, and communicates exclusively on your local PC via a <code>stdio</code> pipe, local Discord IPC (<code>\\.\pipe\discord-ipc-*</code> if Discord Rich Presence is enabled), and a loopback-only <code>127.0.0.1:41937</code> bridge (with strict Origin validation if the Taskbar Widget is enabled for multi-browser / Spotify Desktop sync)—with zero external internet access and zero Discord account login. When Discord Rich Presence is enabled on regular <code>youtube.com</code>, the browser extension may perform anonymous, cookie-free (<code>credentials: "omit"</code>) lookups against <code>www.youtube.com</code> and <code>music.youtube.com</code> solely to verify whether a video is music and confirm accurate artist/title credits.</li>
       <li><strong>Host Permissions</strong> (<code>youtube.com</code>, <code>m.youtube.com</code>, <code>music.youtube.com</code>, <code>csprng.xyz</code>, and optional <code>open.spotify.com</code> — never wildcard <code>https://*/*</code>) — Restricted strictly to supported streaming websites and the optional randomness endpoint below.</li>
     </ul>
 
