@@ -238,6 +238,19 @@
     };
   }
 
+  const SHIFTED_DIGIT_MAP = {
+    "!": "1",
+    "@": "2",
+    "#": "3",
+    "$": "4",
+    "%": "5",
+    "^": "6",
+    "&": "7",
+    "*": "8",
+    "(": "9",
+    ")": "0"
+  };
+
   function keyEventToToken(e) {
     if (!e) return null;
     const code = e.code || "";
@@ -253,6 +266,7 @@
     if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return code;
 
     if (typeof e.key === "string") {
+      if (SHIFTED_DIGIT_MAP[e.key]) return SHIFTED_DIGIT_MAP[e.key];
       if (CODE_TO_TOKEN[e.key]) return CODE_TO_TOKEN[e.key];
       return normalizeToken(e.key);
     }

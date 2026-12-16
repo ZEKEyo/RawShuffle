@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""
+r"""
 RawShuffle Windows Companion (Background Hotkeys + Discord Rich Presence)
 - Zero third-party dependencies (Python 3 standard library + Windows user32/kernel32).
 - Modular & independent:
@@ -996,6 +996,7 @@ def run_standalone_taskbar():
             cfg["taskbar_hide_in_fullscreen"] = bool(prefs.get("hide_in_fullscreen", True))
             cfg["taskbar_show_elapsed_time"] = bool(prefs.get("show_elapsed_time", True))
             cfg["taskbar_compact_mode"] = bool(prefs.get("compact_mode", False))
+            cfg["taskbar_hide_on_pip"] = bool(prefs.get("hide_on_pip", False))
             if prefs.get("x_offset_from_right") is None:
                 cfg.pop("taskbar_x_offset", None)
             else:
@@ -1010,6 +1011,7 @@ def run_standalone_taskbar():
         hide_in_fullscreen=bool(cfg.get("taskbar_hide_in_fullscreen", True)),
         show_elapsed_time=bool(cfg.get("taskbar_show_elapsed_time", True)),
         compact_mode=bool(cfg.get("taskbar_compact_mode", False)),
+        hide_on_pip=bool(cfg.get("taskbar_hide_on_pip", False)),
         x_offset_from_right=cfg.get("taskbar_x_offset"),
     )
     server = tb_mod.try_start_hub_server(hub_state)
@@ -1049,6 +1051,7 @@ def main():
 
     cfg = load_config()
     hotkeys_enabled = False
+    hotkeys_suspended = False
     discord_enabled = False
     discord_game_priority = True
     discord_yt_app_id = sanitize_app_id(cfg.get("discord_yt_app_id") or DEFAULT_YT_APP_ID)
@@ -1058,6 +1061,7 @@ def main():
     taskbar_hide_fullscreen = bool(cfg.get("taskbar_hide_in_fullscreen", True))
     taskbar_show_elapsed = bool(cfg.get("taskbar_show_elapsed_time", True))
     taskbar_compact_mode = bool(cfg.get("taskbar_compact_mode", False))
+    taskbar_hide_on_pip = bool(cfg.get("taskbar_hide_on_pip", False))
 
     tb_mod = load_taskbar_module()
     browser_source_id = f"browser-{uuid.uuid4().hex[:10]}"
@@ -1124,11 +1128,10 @@ def main():
                 modes[action] = "in-browser" if combo and "WHEEL" in combo.upper() else "unset"
                 continue
 
-            if parsed["can_register_hotkey"]:
-                ok = user32.RegisterHotKey(None, hid, parsed["mod_flags"], parsed["vks"][0])
-                if ok:
-                    modes[action] = "hotkey"
-                    continue
+            # Always use non-exclusive targeted GetAsyncKeyState polling instead of
+            # user32.RegisterHotKey() so multiple open browsers (e.g. Firefox + Chrome
+            # simultaneously) NEVER hijack each other's hotkeys or block popup keybind
+            # recording. Zero WH_KEYBOARD_LL / WH_MOUSE_LL hooks.
             new_polled.append({"action": action, "parsed": parsed})
             modes[action] = "polled"
 
@@ -1420,7 +1423,7 @@ def main():
         }
         for extra_k in (
             "index", "trackId",
-            "hideOnPlayingTab", "hideInFullscreen", "showElapsedTime", "compactMode",
+            "hideOnPlayingTab", "hideInFullscreen", "hideOnPip", "showElapsedTime", "compactMode",
         ):
             if extra_k in cmd_obj:
                 msg_out[extra_k] = cmd_obj[extra_k]
@@ -1432,6 +1435,7 @@ def main():
             cfg["taskbar_hide_in_fullscreen"] = bool(prefs.get("hide_in_fullscreen", True))
             cfg["taskbar_show_elapsed_time"] = bool(prefs.get("show_elapsed_time", True))
             cfg["taskbar_compact_mode"] = bool(prefs.get("compact_mode", False))
+            cfg["taskbar_hide_on_pip"] = bool(prefs.get("hide_on_pip", False))
             if prefs.get("x_offset_from_right") is None:
                 cfg.pop("taskbar_x_offset", None)
             else:
@@ -1449,6 +1453,7 @@ def main():
                     hide_in_fullscreen=taskbar_hide_fullscreen,
                     show_elapsed_time=taskbar_show_elapsed,
                     compact_mode=taskbar_compact_mode,
+                    hide_on_pip=taskbar_hide_on_pip,
                 )
                 return
             hub_state = tb_mod.TaskbarHubState(
@@ -1459,6 +1464,7 @@ def main():
                 enabled=taskbar_enabled,
                 hide_on_playing_tab=taskbar_hide_on_tab,
                 hide_in_fullscreen=taskbar_hide_fullscreen,
+                hide_on_pip=taskbar_hide_on_pip,
                 show_elapsed_time=taskbar_show_elapsed,
                 compact_mode=taskbar_compact_mode,
                 x_offset_from_right=cfg.get("taskbar_x_offset"),
@@ -1483,6 +1489,7 @@ def main():
                 "hide_in_fullscreen": taskbar_hide_fullscreen,
                 "show_elapsed_time": taskbar_show_elapsed,
                 "compact_mode": taskbar_compact_mode,
+                "hide_on_pip": taskbar_hide_on_pip,
             })
 
     def handle_taskbar_state(state_obj):
@@ -1565,9 +1572,16 @@ def main():
         "hotkeys": {a: cfg.get(a, "") for a in ACTION_IDS.values()}
     })
 
+    def post_reload_hotkeys():
+        for _ in range(5):
+            if user32.PostThreadMessageW(main_thread_id, WM_RELOAD_HOTKEYS, 0, 0):
+                return True
+            time.sleep(0.02)
+        return False
+
     def stdin_loop():
-        nonlocal hotkeys_enabled, discord_enabled, discord_game_priority, discord_yt_app_id, discord_ytm_app_id
-        nonlocal taskbar_enabled, taskbar_hide_on_tab, taskbar_hide_fullscreen, taskbar_show_elapsed, taskbar_compact_mode
+        nonlocal hotkeys_enabled, hotkeys_suspended, discord_enabled, discord_game_priority, discord_yt_app_id, discord_ytm_app_id
+        nonlocal taskbar_enabled, taskbar_hide_on_tab, taskbar_hide_fullscreen, taskbar_show_elapsed, taskbar_compact_mode, taskbar_hide_on_pip
         while True:
             try:
                 msg = read_native_message()
@@ -1583,6 +1597,8 @@ def main():
                             for action in ACTION_IDS.values():
                                 if action in msg["hotkeys"]:
                                     cfg[action] = msg["hotkeys"][action] or ""
+                        if "hotkeysSuspended" in msg:
+                            hotkeys_suspended = bool(msg["hotkeysSuspended"])
                         if isinstance(msg.get("discordRpc"), dict):
                             drpc = msg["discordRpc"]
                             discord_enabled = bool(drpc.get("enabled", False))
@@ -1609,6 +1625,9 @@ def main():
                             if "compactMode" in tbw:
                                 taskbar_compact_mode = bool(tbw.get("compactMode", False))
                                 cfg["taskbar_compact_mode"] = taskbar_compact_mode
+                            if "hideOnPip" in tbw:
+                                taskbar_hide_on_pip = bool(tbw.get("hideOnPip", False))
+                                cfg["taskbar_hide_on_pip"] = taskbar_hide_on_pip
                         save_config(cfg)
 
                     if taskbar_enabled:
@@ -1644,16 +1663,22 @@ def main():
                                     listen_along_wake.set()
                                 else:
                                     listen_along_wake.clear()
-                    user32.PostThreadMessageW(main_thread_id, WM_RELOAD_HOTKEYS, 0, 0)
+                    post_reload_hotkeys()
+
+                elif mtype == "suspend-hotkeys":
+                    with config_lock:
+                        hotkeys_suspended = bool(msg.get("suspended", False))
+                    post_reload_hotkeys()
 
                 elif mtype == "update-hotkeys" and isinstance(msg.get("hotkeys"), dict):
                     with config_lock:
                         hotkeys_enabled = True
+                        hotkeys_suspended = False
                         for action in ACTION_IDS.values():
                             if action in msg["hotkeys"]:
                                 cfg[action] = msg["hotkeys"][action] or ""
                         save_config(cfg)
-                    user32.PostThreadMessageW(main_thread_id, WM_RELOAD_HOTKEYS, 0, 0)
+                    post_reload_hotkeys()
 
                 elif mtype == "discord-update":
                     handle_discord_update(msg.get("track"))
@@ -1697,9 +1722,13 @@ def main():
             discord_client.close()
         user32.PostThreadMessageW(main_thread_id, WM_QUIT, 0, 0)
 
+    # Force-create this thread's Win32 message queue BEFORE starting stdin_loop
+    # so the initial configure -> PostThreadMessageW(WM_RELOAD_HOTKEYS) is NEVER dropped!
+    msg = wintypes.MSG()
+    user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 0)
+
     threading.Thread(target=stdin_loop, daemon=True).start()
 
-    msg = wintypes.MSG()
     while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) != 0:
         if msg.message == WM_HOTKEY:
             action = ACTION_IDS.get(msg.wParam)
@@ -1708,7 +1737,7 @@ def main():
         elif msg.message == WM_RELOAD_HOTKEYS:
             with config_lock:
                 snapshot = dict(cfg)
-                hk_on = hotkeys_enabled
+                hk_on = hotkeys_enabled and not hotkeys_suspended
                 drpc_on = discord_enabled
                 tb_on = taskbar_enabled
             modes = register_all(snapshot, hk_on)

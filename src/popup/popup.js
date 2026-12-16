@@ -54,6 +54,7 @@ const els = {
   btnResetKeybinds: document.getElementById("btn-reset-keybinds"),
   btnCancelKeybinds: document.getElementById("btn-cancel-keybinds"),
   btnSaveKeybinds: document.getElementById("btn-save-keybinds"),
+  btnToggleTypeMode: document.getElementById("btn-toggle-type-mode"),
   btnBrowserShortcuts: document.getElementById("btn-browser-shortcuts"),
   cardTaskbar: document.getElementById("card-taskbar"),
   optTaskbarWidget: document.getElementById("opt-taskbar-widget"),
@@ -61,6 +62,7 @@ const els = {
   optTaskbarCompact: document.getElementById("opt-taskbar-compact"),
   optTaskbarHideTab: document.getElementById("opt-taskbar-hide-tab"),
   optTaskbarHideFs: document.getElementById("opt-taskbar-hide-fs"),
+  optTaskbarHidePip: document.getElementById("opt-taskbar-hide-pip"),
   optTaskbarShowTime: document.getElementById("opt-taskbar-show-time"),
   taskbarStatus: document.getElementById("taskbar-status"),
   cardDiscord: document.getElementById("card-discord"),
@@ -100,6 +102,31 @@ function setStatusWithGuideLink(el, prefixText, anchor = "#windows-hotkeys", lin
 }
 
 let activeRecorder = null; // { name, input, held: Set, peak: Set, prevVal: string }
+let manualTypeMode = false;
+let companionHotkeysSuspended = false;
+
+function setCompanionHotkeysSuspended(suspended) {
+  const next = Boolean(suspended);
+  if (next === companionHotkeysSuspended) return;
+  companionHotkeysSuspended = next;
+  api.runtime.sendMessage({ type: "SUSPEND_COMPANION_HOTKEYS", suspended: next }).catch(() => {});
+}
+
+function isModifierToken(tok) {
+  return tok === "Ctrl" || tok === "Alt" || tok === "Shift" || tok === "Win";
+}
+
+function isMouseToken(tok) {
+  return tok === "LeftClick" || tok === "RightClick" || tok === "MiddleClick" || tok === "Mouse4" || tok === "Mouse5";
+}
+
+function syncHeldModifiersFromEvent(e) {
+  if (!activeRecorder || !e) return;
+  if (!e.ctrlKey) activeRecorder.held.delete("Ctrl");
+  if (!e.altKey) activeRecorder.held.delete("Alt");
+  if (!e.shiftKey) activeRecorder.held.delete("Shift");
+  if (!e.metaKey) activeRecorder.held.delete("Win");
+}
 
 function getEffectiveHotkeysMap(cmds = []) {
   const custom = currentSettings.customHotkeys || currentSettings.companionHotkeys || null;
@@ -158,7 +185,7 @@ function startRecordingFor(name, input) {
 window.addEventListener(
   "keydown",
   (e) => {
-    if (!activeRecorder || !window.RawShuffleHotkeys) return;
+    if (!activeRecorder || manualTypeMode || !window.RawShuffleHotkeys) return;
     e.preventDefault();
     e.stopPropagation();
     e.stopImmediatePropagation();
@@ -171,6 +198,12 @@ window.addEventListener(
 
     const tok = window.RawShuffleHotkeys.keyEventToToken(e);
     if (!tok) return;
+    // Also capture currently-held modifiers from event flags in case a modifier keydown happened before click
+    if (e.ctrlKey) { activeRecorder.held.add("Ctrl"); activeRecorder.peak.add("Ctrl"); }
+    if (e.altKey) { activeRecorder.held.add("Alt"); activeRecorder.peak.add("Alt"); }
+    if (e.shiftKey) { activeRecorder.held.add("Shift"); activeRecorder.peak.add("Shift"); }
+    if (e.metaKey) { activeRecorder.held.add("Win"); activeRecorder.peak.add("Win"); }
+
     activeRecorder.held.add(tok);
     activeRecorder.peak.add(tok);
     activeRecorder.input.value = window.RawShuffleHotkeys.formatCombo(activeRecorder.peak);
@@ -181,11 +214,24 @@ window.addEventListener(
 window.addEventListener(
   "keyup",
   (e) => {
-    if (!activeRecorder || !window.RawShuffleHotkeys) return;
+    if (!activeRecorder || manualTypeMode || !window.RawShuffleHotkeys) return;
     e.preventDefault();
     e.stopPropagation();
     const tok = window.RawShuffleHotkeys.keyEventToToken(e);
     if (tok) activeRecorder.held.delete(tok);
+    syncHeldModifiersFromEvent(e);
+
+    // Commit immediately once a non-modifier keyboard key is released (so Ctrl+Shift+4 locks in
+    // cleanly on releasing '4' without getting stuck if Chrome drops a modifier keyup)
+    const hasHeldMouse = Array.from(activeRecorder.held).some(isMouseToken);
+    if (tok && !isModifierToken(tok) && !hasHeldMouse) {
+      const candidate = window.RawShuffleHotkeys.formatCombo(activeRecorder.peak);
+      if (window.RawShuffleHotkeys.parseCombo(candidate)) {
+        stopActiveRecorder(true);
+        return;
+      }
+    }
+
     if (activeRecorder.held.size === 0 && activeRecorder.peak.size > 0) {
       stopActiveRecorder(true);
     }
@@ -196,15 +242,21 @@ window.addEventListener(
 window.addEventListener(
   "mousedown",
   (e) => {
-    if (!activeRecorder || !window.RawShuffleHotkeys) return;
+    if (!activeRecorder || manualTypeMode || !window.RawShuffleHotkeys) return;
     const tok = window.RawShuffleHotkeys.mouseButtonToToken(e.button);
     if (!tok) return;
 
-    // Plain LeftClick with nothing held clicks outside/another control normally
+    // Clicking outside the active recording input (e.g. next box, Save, Cancel, Clear):
+    // NEVER swallow the click or append +LeftClick! Commit any valid combo and let the click pass.
+    if (tok === "LeftClick" && e.target !== activeRecorder.input) {
+      const candidate = window.RawShuffleHotkeys.formatCombo(activeRecorder.peak);
+      const isValid = Boolean(activeRecorder.peak.size > 0 && window.RawShuffleHotkeys.parseCombo(candidate));
+      stopActiveRecorder(isValid);
+      return;
+    }
+
+    // Plain LeftClick inside the input with nothing held does nothing
     if (tok === "LeftClick" && activeRecorder.held.size === 0) {
-      if (e.target !== activeRecorder.input) {
-        stopActiveRecorder(false);
-      }
       return;
     }
 
@@ -221,13 +273,14 @@ window.addEventListener(
 window.addEventListener(
   "mouseup",
   (e) => {
-    if (!activeRecorder || !window.RawShuffleHotkeys) return;
+    if (!activeRecorder || manualTypeMode || !window.RawShuffleHotkeys) return;
     const tok = window.RawShuffleHotkeys.mouseButtonToToken(e.button);
     if (!tok) return;
     if (!activeRecorder.held.has(tok) && !activeRecorder.peak.has(tok)) return;
     e.preventDefault();
     e.stopPropagation();
     activeRecorder.held.delete(tok);
+    syncHeldModifiersFromEvent(e);
     if (activeRecorder.held.size === 0 && activeRecorder.peak.size > 0) {
       stopActiveRecorder(true);
     }
@@ -238,7 +291,7 @@ window.addEventListener(
 window.addEventListener(
   "auxclick",
   (e) => {
-    if (!activeRecorder) return;
+    if (!activeRecorder || manualTypeMode) return;
     e.preventDefault();
     e.stopPropagation();
     e.stopImmediatePropagation();
@@ -249,7 +302,7 @@ window.addEventListener(
 window.addEventListener(
   "contextmenu",
   (e) => {
-    if (!activeRecorder) return;
+    if (!activeRecorder || manualTypeMode) return;
     e.preventDefault();
     e.stopPropagation();
     e.stopImmediatePropagation();
@@ -260,7 +313,7 @@ window.addEventListener(
 window.addEventListener(
   "wheel",
   (e) => {
-    if (!activeRecorder || !window.RawShuffleHotkeys) return;
+    if (!activeRecorder || manualTypeMode || !window.RawShuffleHotkeys) return;
     if (activeRecorder.held.size === 0 || e.deltaY === 0) return;
     e.preventDefault();
     e.stopPropagation();
@@ -271,6 +324,17 @@ window.addEventListener(
   },
   { capture: true, passive: false }
 );
+
+window.addEventListener("blur", () => {
+  if (!activeRecorder || manualTypeMode || !window.RawShuffleHotkeys) return;
+  const candidate = window.RawShuffleHotkeys.formatCombo(activeRecorder.peak);
+  const isValid = Boolean(activeRecorder.peak.size > 0 && window.RawShuffleHotkeys.parseCombo(candidate));
+  stopActiveRecorder(isValid);
+});
+
+window.addEventListener("pagehide", () => {
+  setCompanionHotkeysSuspended(false);
+});
 
 async function renderHotkeys() {
   if (isMobileBrowser || !api.commands?.getAll) {
@@ -294,12 +358,14 @@ async function renderHotkeys() {
       if (usingWindowsHelper && parsed && !parsed.hasWheel) {
         shortcutText = `${combo} (Windows)`;
       } else if (!isFirefox && browserCmd?.shortcut && combo === DEFAULT_HOTKEYS[name] && !currentSettings.customHotkeys) {
-        shortcutText = `${browserCmd.shortcut} (Global)`;
+        shortcutText = `${browserCmd.shortcut} (Chrome)`;
+      } else if (!isFirefox && browserCmd?.shortcut && browserCmd.shortcut.toLowerCase() === combo.toLowerCase()) {
+        shortcutText = `${browserCmd.shortcut} (Chrome)`;
       } else {
         shortcutText = `${combo} (Tab)`;
       }
     } else if (!isFirefox && browserCmd?.shortcut) {
-      shortcutText = `${browserCmd.shortcut} (Global)`;
+      shortcutText = `${browserCmd.shortcut} (Chrome)`;
     }
 
     const labelSpan = document.createElement("span");
@@ -312,15 +378,39 @@ async function renderHotkeys() {
   }
 }
 
+function applyKeybindEditorInputMode() {
+  stopActiveRecorder(false);
+  const usingWindowsHelper = Boolean(currentSettings.companionEnabled && currentCompanionConnected);
+  if (manualTypeMode) {
+    els.keybindEditorHint.textContent =
+      "Type combos directly (e.g. Ctrl+Shift+4, Alt+Mouse4, F9) then click Save.";
+    if (els.btnToggleTypeMode) els.btnToggleTypeMode.textContent = "Switch to live recorder";
+  } else {
+    els.keybindEditorHint.textContent = usingWindowsHelper
+      ? "Click a box and press any keyboard + mouse combo (syncs globally to Windows)."
+      : "Click a box and press any keyboard + mouse combo (works in tabs; turn on Windows Helper below for global use).";
+    if (els.btnToggleTypeMode) els.btnToggleTypeMode.textContent = "Type combos manually";
+  }
+
+  els.keybindEditorRows.querySelectorAll(".keybind-input").forEach((inp) => {
+    const cmd = inp.dataset.cmd;
+    inp.readOnly = !manualTypeMode;
+    inp.placeholder = manualTypeMode ? "e.g. Ctrl+Shift+4" : "";
+    if (manualTypeMode) {
+      inp.value = draftKeybinds[cmd] || "";
+    } else {
+      inp.value = draftKeybinds[cmd] || "Not set";
+    }
+  });
+}
+
 async function openKeybindEditor() {
   if (isMobileBrowser || !api.commands?.getAll) return;
   const cmds = await api.commands.getAll();
   draftKeybinds = getEffectiveHotkeysMap(cmds);
+  manualTypeMode = false;
+  setCompanionHotkeysSuspended(true);
 
-  const usingWindowsHelper = Boolean(currentSettings.companionEnabled && currentCompanionConnected);
-  els.keybindEditorHint.textContent = usingWindowsHelper
-    ? "Click a box and press almost any keyboard + mouse combo (syncs globally to Windows)."
-    : "Click a box and press almost any keyboard + mouse combo (works in tabs; turn on Windows Helper below for global use).";
   els.keybindEditorMsg.textContent = "";
 
   if (!isFirefox) {
@@ -346,12 +436,19 @@ async function openKeybindEditor() {
     input.className = "keybind-input";
     input.value = draftKeybinds[name] || "Not set";
     input.dataset.cmd = name;
-    input.title = "Click and press any keyboard + mouse combo (e.g. Alt+Mouse4, MiddleClick, F9)";
+    input.title = "Click and press any keyboard + mouse combo (e.g. Ctrl+Shift+4, Alt+Mouse4, MiddleClick)";
 
     input.addEventListener("click", (e) => {
+      if (manualTypeMode) return;
       e.preventDefault();
       e.stopPropagation();
       startRecordingFor(name, input);
+    });
+
+    input.addEventListener("input", () => {
+      if (!manualTypeMode) return;
+      draftKeybinds[name] = input.value.trim();
+      els.keybindEditorMsg.textContent = "";
     });
 
     const clearBtn = document.createElement("button");
@@ -366,7 +463,7 @@ async function openKeybindEditor() {
         stopActiveRecorder(false);
       }
       draftKeybinds[name] = "";
-      input.value = "Not set";
+      input.value = manualTypeMode ? "" : "Not set";
       els.keybindEditorMsg.textContent = "";
     });
 
@@ -377,6 +474,7 @@ async function openKeybindEditor() {
     els.keybindEditorRows.appendChild(row);
   }
 
+  applyKeybindEditorInputMode();
   els.hotkeysList.classList.add("hidden");
   els.keybindEditor.classList.remove("hidden");
   els.btnEditShortcuts.textContent = "Close Editor";
@@ -384,13 +482,41 @@ async function openKeybindEditor() {
 
 function closeKeybindEditor() {
   stopActiveRecorder(false);
+  manualTypeMode = false;
+  setCompanionHotkeysSuspended(false);
   els.keybindEditor.classList.add("hidden");
   els.hotkeysList.classList.remove("hidden");
   els.btnEditShortcuts.textContent = "Edit Keybinds";
 }
 
 async function saveKeybinds() {
-  stopActiveRecorder(false);
+  if (!manualTypeMode && activeRecorder && window.RawShuffleHotkeys) {
+    const candidate = window.RawShuffleHotkeys.formatCombo(activeRecorder.peak);
+    const isValid = Boolean(activeRecorder.peak.size > 0 && window.RawShuffleHotkeys.parseCombo(candidate));
+    stopActiveRecorder(isValid);
+  } else {
+    stopActiveRecorder(false);
+  }
+
+  // Validate & normalize typed combos when in manual typing mode
+  if (manualTypeMode && window.RawShuffleHotkeys) {
+    const normalized = {};
+    for (const [name, label] of Object.entries(CMD_LABELS)) {
+      const raw = String(draftKeybinds[name] || "").trim();
+      if (!raw || raw.toLowerCase() === "not set") {
+        normalized[name] = "";
+        continue;
+      }
+      const parsed = window.RawShuffleHotkeys.parseCombo(raw);
+      if (!parsed) {
+        els.keybindEditorMsg.textContent = `Invalid combo for ${label}: "${raw}" (example: Ctrl+Shift+4 or Alt+Mouse4).`;
+        return;
+      }
+      normalized[name] = parsed.raw;
+    }
+    draftKeybinds = normalized;
+  }
+
   els.keybindEditorMsg.textContent = "Saving…";
 
   try {
@@ -421,7 +547,7 @@ async function saveKeybinds() {
 }
 
 async function refreshUI() {
-  const [{ settings, spotifyPermissionGranted, youtubePermissionGranted, lavaPoolSize, companionConnected, discordRpcStatus }, pageStatus] =
+  const [{ settings, spotifyPermissionGranted, youtubePermissionGranted, lavaPoolSize, companionConnected, companionLastError, discordRpcStatus }, pageStatus] =
     await Promise.all([
       api.runtime.sendMessage({ type: "GET_SETTINGS" }),
       api.runtime.sendMessage({ type: "GET_ACTIVE_STATUS" })
@@ -447,6 +573,7 @@ async function refreshUI() {
     if (els.optTaskbarCompact) els.optTaskbarCompact.checked = Boolean(settings.taskbarCompactMode);
     if (els.optTaskbarHideTab) els.optTaskbarHideTab.checked = settings.taskbarHideOnPlayingTab !== false;
     if (els.optTaskbarHideFs) els.optTaskbarHideFs.checked = settings.taskbarHideInFullscreen !== false;
+    if (els.optTaskbarHidePip) els.optTaskbarHidePip.checked = Boolean(settings.taskbarHideOnPip);
     if (els.optTaskbarShowTime) els.optTaskbarShowTime.checked = settings.taskbarShowElapsedTime !== false;
     if (els.taskbarStatus) {
       if (!tbOn) {
@@ -502,11 +629,12 @@ async function refreshUI() {
     if (companionConnected) {
       els.companionStatus.textContent = "✓ Connected to Windows Background Hotkeys (Keyboard & Mouse)";
     } else {
+      const errNote = companionLastError ? ` (${companionLastError})` : "";
       setStatusWithGuideLink(
         els.companionStatus,
         isFirefox
-          ? "Not connected (using Firefox shortcuts) — "
-          : "Not connected (using Chrome global shortcuts) — "
+          ? `Not connected${errNote} — `
+          : `Not connected${errNote} — `
       );
     }
   } else {
@@ -733,6 +861,7 @@ els.optCompanion.addEventListener("change", async () => {
   });
   closeKeybindEditor();
   await refreshUI();
+  setTimeout(refreshUI, 450);
 });
 
 async function setHotkeyTarget(target) {
@@ -759,6 +888,10 @@ els.btnEditShortcuts.addEventListener("click", () => {
 });
 
 els.btnCancelKeybinds.addEventListener("click", closeKeybindEditor);
+els.btnToggleTypeMode?.addEventListener("click", () => {
+  manualTypeMode = !manualTypeMode;
+  applyKeybindEditorInputMode();
+});
 els.btnBrowserShortcuts?.addEventListener("click", () => api.tabs.create({ url: "chrome://extensions/shortcuts" }));
 els.btnSaveKeybinds.addEventListener("click", saveKeybinds);
 els.btnResetKeybinds.addEventListener("click", () => {
@@ -806,6 +939,14 @@ els.optTaskbarHideFs?.addEventListener("change", async () => {
   await api.runtime.sendMessage({
     type: "UPDATE_SETTINGS",
     patch: { taskbarHideInFullscreen: els.optTaskbarHideFs.checked }
+  });
+  await refreshUI();
+});
+
+els.optTaskbarHidePip?.addEventListener("change", async () => {
+  await api.runtime.sendMessage({
+    type: "UPDATE_SETTINGS",
+    patch: { taskbarHideOnPip: els.optTaskbarHidePip.checked }
   });
   await refreshUI();
 });

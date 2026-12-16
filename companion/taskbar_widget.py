@@ -151,6 +151,8 @@ user32.IsIconic.argtypes = [wintypes.HWND]
 user32.IsIconic.restype = wintypes.BOOL
 user32.IsWindowVisible.argtypes = [wintypes.HWND]
 user32.IsWindowVisible.restype = wintypes.BOOL
+user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+user32.GetWindowTextW.restype = ctypes.c_int
 if dwmapi is not None:
     try:
         dwmapi.DwmSetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
@@ -231,6 +233,28 @@ def get_hwnd_class_name(hwnd):
     return ""
 
 
+def get_hwnd_title(hwnd):
+    if not hwnd:
+        return ""
+    buf = ctypes.create_unicode_buffer(256)
+    try:
+        if user32.GetWindowTextW(hwnd, buf, 256):
+            return buf.value
+    except Exception:
+        pass
+    return ""
+
+
+def is_browser_pip_window(hwnd):
+    if not hwnd or not user32.IsWindowVisible(hwnd):
+        return False
+    exe = get_hwnd_exe_name(hwnd)
+    if exe not in BROWSER_EXES:
+        return False
+    title = get_hwnd_title(hwnd).strip().lower()
+    return ("picture-in-picture" in title) or ("picture in picture" in title)
+
+
 def focus_process_window(target_exe_lower):
     """Bring the first visible top-level window matching target_exe_lower to the foreground."""
     found = [None]
@@ -296,6 +320,24 @@ def is_taskbar_above_window(target_hwnd):
             return True
         cur = prev
     return False
+
+
+def has_visible_browser_pip_window():
+    """Returns True if any visible browser Picture-in-Picture window is open."""
+    found = [False]
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def enum_cb(hwnd, _lparam):
+        if is_browser_pip_window(hwnd):
+            found[0] = True
+            return False
+        return True
+
+    try:
+        user32.EnumWindows(enum_cb, 0)
+    except Exception:
+        pass
+    return found[0]
 
 
 def is_foreground_fullscreen(own_hwnds):
@@ -412,6 +454,7 @@ class TaskbarHubState:
         self.standalone_mode = False
         self.hide_on_playing_tab = True
         self.hide_in_fullscreen = True
+        self.hide_on_pip = False
         self.show_elapsed_time = True
         self.compact_mode = False
         self.pinned_source_id = ""
@@ -427,6 +470,8 @@ class TaskbarHubState:
                 self.hide_on_playing_tab = bool(kwargs["hide_on_playing_tab"])
             if "hide_in_fullscreen" in kwargs:
                 self.hide_in_fullscreen = bool(kwargs["hide_in_fullscreen"])
+            if "hide_on_pip" in kwargs:
+                self.hide_on_pip = bool(kwargs["hide_on_pip"])
             if "show_elapsed_time" in kwargs:
                 self.show_elapsed_time = bool(kwargs["show_elapsed_time"])
             if "compact_mode" in kwargs:
@@ -444,6 +489,7 @@ class TaskbarHubState:
                 "standalone_mode": self.standalone_mode,
                 "hide_on_playing_tab": self.hide_on_playing_tab,
                 "hide_in_fullscreen": self.hide_in_fullscreen,
+                "hide_on_pip": self.hide_on_pip,
                 "show_elapsed_time": self.show_elapsed_time,
                 "compact_mode": self.compact_mode,
                 "pinned_source_id": self.pinned_source_id,
@@ -470,6 +516,7 @@ class TaskbarHubState:
             rs_enabled = bool(data.get("enabled", False))
             pl_count = max(0, int(data.get("playlistCount") or 0))
             viewing_tab = bool(data.get("isViewingPlayingTab", False))
+            is_pip = bool(data.get("isPip", False))
             tab_id = data.get("tabId")
 
             # Track last active playback timestamp for smart multi-source priority
@@ -488,6 +535,7 @@ class TaskbarHubState:
                 "enabled": rs_enabled,
                 "playlistCount": pl_count,
                 "isViewingPlayingTab": viewing_tab,
+                "isPip": is_pip,
                 "tabId": tab_id,
                 "updatedAt": now,
                 "lastPlayingAt": last_playing_at,
@@ -732,7 +780,7 @@ def make_hub_handler(hub_state):
             if parsed.path == "/api/configure":
                 # Allow peer browser companions to sync widget enabled/prefs to the primary hub
                 updates = {}
-                for k in ("enabled", "hide_on_playing_tab", "hide_in_fullscreen", "show_elapsed_time", "compact_mode"):
+                for k in ("enabled", "hide_on_playing_tab", "hide_in_fullscreen", "hide_on_pip", "show_elapsed_time", "compact_mode"):
                     if k in data:
                         updates[k] = bool(data[k])
                 if updates:
@@ -1207,6 +1255,9 @@ class TaskbarWidgetUI:
             return True
         if prefs["hide_in_fullscreen"] and is_foreground_fullscreen(self._own_hwnds()):
             return False
+        if prefs.get("hide_on_pip"):
+            if src.get("isPip") or has_visible_browser_pip_window():
+                return False
         if prefs["hide_on_playing_tab"]:
             fg = user32.GetForegroundWindow()
             fg_exe = get_hwnd_exe_name(fg)
@@ -1216,7 +1267,9 @@ class TaskbarWidgetUI:
                     return False
             else:
                 if src.get("isViewingPlayingTab") and fg_exe in BROWSER_EXES:
-                    return False
+                    # Only treat a normal browser window (not floating PiP) as viewing the playing tab
+                    if not is_browser_pip_window(fg):
+                        return False
         return True
 
     def _raise_above_taskbar(self, force_reassert=False):
@@ -1629,6 +1682,7 @@ class TaskbarWidgetUI:
 
         var_hide_tab = tk.BooleanVar(value=prefs["hide_on_playing_tab"])
         var_hide_fs = tk.BooleanVar(value=prefs["hide_in_fullscreen"])
+        var_hide_pip = tk.BooleanVar(value=prefs.get("hide_on_pip", False))
         var_show_time = tk.BooleanVar(value=prefs["show_elapsed_time"])
         var_compact = tk.BooleanVar(value=prefs["compact_mode"])
 
@@ -1636,6 +1690,7 @@ class TaskbarWidgetUI:
             self.hub.configure(
                 hide_on_playing_tab=var_hide_tab.get(),
                 hide_in_fullscreen=var_hide_fs.get(),
+                hide_on_pip=var_hide_pip.get(),
                 show_elapsed_time=var_show_time.get(),
                 compact_mode=var_compact.get(),
             )
@@ -1643,6 +1698,7 @@ class TaskbarWidgetUI:
             self.hub.broadcast_command("sync-widget-prefs", {
                 "hideOnPlayingTab": var_hide_tab.get(),
                 "hideInFullscreen": var_hide_fs.get(),
+                "hideOnPip": var_hide_pip.get(),
                 "showElapsedTime": var_show_time.get(),
                 "compactMode": var_compact.get(),
             })
@@ -1651,6 +1707,7 @@ class TaskbarWidgetUI:
             ("Compact mode (narrower for smaller taskbars)", var_compact),
             ("Hide when on playing tab / Spotify window", var_hide_tab),
             ("Auto-hide during fullscreen games / videos", var_hide_fs),
+            ("Hide when Picture-in-Picture is open", var_hide_pip),
             ("Show elapsed & total track time", var_show_time),
         ):
             cb = tk.Checkbutton(

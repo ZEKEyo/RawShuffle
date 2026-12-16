@@ -1351,7 +1351,10 @@
         ? `${formatNumber(total)} songs`
         : "Loading playlist…";
 
-    bar.className = `rawshuffle-floating rawshuffle-spotify-floating ${settings.enabled ? "is-active" : "is-inactive"}`;
+    const nextClassName = `rawshuffle-floating rawshuffle-spotify-floating ${settings.enabled ? "is-active" : "is-inactive"}`;
+    if (bar.className !== nextClassName) {
+      bar.className = nextClassName;
+    }
 
     let statusLabel = "";
     if (isIndexing) {
@@ -1367,6 +1370,16 @@
     } else {
       statusLabel = `RawShuffle Off · ${total > 0 ? `${formatNumber(total)} songs ready` : "Click to turn on"}`;
     }
+
+    const structureSig = `${settings.enabled ? 1 : 0}|${total > 0 ? 1 : 0}`;
+    if (bar.dataset.rsStructure === structureSig && bar.childElementCount > 0) {
+      const lbl = bar.querySelector(".rs-label");
+      if (lbl && lbl.textContent !== statusLabel) {
+        lbl.textContent = statusLabel;
+      }
+      return;
+    }
+    bar.dataset.rsStructure = structureSig;
 
     bar.textContent = "";
 

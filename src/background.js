@@ -31,6 +31,7 @@ const DEFAULT_SETTINGS = {
   taskbarHideInFullscreen: true,// Auto-hide taskbar widget during fullscreen apps/games
   taskbarShowElapsedTime: true, // Show elapsed / total track time on taskbar widget
   taskbarCompactMode: false,    // Narrower compact taskbar widget for smaller taskbars
+  taskbarHideOnPip: false,      // Auto-hide taskbar widget while browser Picture-in-Picture is open
   customHotkeys: {
     "prev-track": "Alt+F5",
     "toggle-pause": "Alt+F6",
@@ -67,6 +68,7 @@ const ALLOWED_SETTINGS_KEYS = new Set([
   "taskbarHideInFullscreen",
   "taskbarShowElapsedTime",
   "taskbarCompactMode",
+  "taskbarHideOnPip",
   "customHotkeys",
   "companionHotkeys"
 ]);
@@ -443,6 +445,17 @@ async function dispatchControlCommand(command, options = {}) {
     const res = await api.tabs.sendMessage(tab.id, { type: "RAWSHUFFLE_COMMAND", command });
     return { ok: true, res };
   } catch (err) {
+    // Auto-inject into already-open YouTube tabs if the content script wasn't attached yet
+    if (getTabPlatform(tab.url || "") === "youtube") {
+      const injected = await injectYouTubeScriptsIntoTab(tab.id);
+      if (injected) {
+        await new Promise((r) => setTimeout(r, 260));
+        try {
+          const retryRes = await api.tabs.sendMessage(tab.id, { type: "RAWSHUFFLE_COMMAND", command });
+          return { ok: true, res: retryRes };
+        } catch (_) {}
+      }
+    }
     return { ok: false, reason: err?.message || `Could not reach ${targetLabel} tab` };
   }
 }
@@ -487,6 +500,7 @@ function buildCompanionConfigMessage(settings) {
   return {
     type: "configure",
     hotkeysEnabled: Boolean(settings.companionEnabled),
+    hotkeysSuspended: false,
     hotkeys: settings.customHotkeys || settings.companionHotkeys || DEFAULT_SETTINGS.customHotkeys,
     discordRpc: {
       enabled: Boolean(settings.discordRpcEnabled),
@@ -499,7 +513,8 @@ function buildCompanionConfigMessage(settings) {
       hideOnPlayingTab: settings.taskbarHideOnPlayingTab !== false,
       hideInFullscreen: settings.taskbarHideInFullscreen !== false,
       showElapsedTime: settings.taskbarShowElapsedTime !== false,
-      compactMode: Boolean(settings.taskbarCompactMode)
+      compactMode: Boolean(settings.taskbarCompactMode),
+      hideOnPip: Boolean(settings.taskbarHideOnPip)
     }
   };
 }
@@ -580,7 +595,8 @@ async function pushTaskbarStateToCompanion() {
         isLive: Boolean(chosen.isLive),
         enabled: Boolean(chosen.enabled),
         playlistCount: Number(chosen.playlistCount || 0),
-        isViewingPlayingTab
+        isViewingPlayingTab,
+        isPip: Boolean(chosen.isPip)
       }
     });
   } catch (_) {}
@@ -612,6 +628,7 @@ async function handleTaskbarHeartbeat(tabId, payload) {
     isLive: Boolean(payload.isLive),
     enabled: Boolean(payload.enabled),
     playlistCount: Math.max(0, Number(payload.playlistCount || 0)),
+    isPip: Boolean(payload.isPip),
     updatedAt: now,
     lastPlayingAt: !paused ? now : (prev?.lastPlayingAt || 0)
   });
@@ -644,6 +661,7 @@ async function handleTaskbarCompanionCommand(msg) {
     if (typeof msg.hideInFullscreen === "boolean") patch.taskbarHideInFullscreen = msg.hideInFullscreen;
     if (typeof msg.showElapsedTime === "boolean") patch.taskbarShowElapsedTime = msg.showElapsedTime;
     if (typeof msg.compactMode === "boolean") patch.taskbarCompactMode = msg.compactMode;
+    if (typeof msg.hideOnPip === "boolean") patch.taskbarHideOnPip = msg.hideOnPip;
     if (Object.keys(patch).length > 0) {
       try { await api.storage.local.set(patch); } catch (_) {}
     }
@@ -2651,6 +2669,9 @@ api.runtime.onStartup?.addListener(() => {
   initBackgroundServices();
 });
 
+// Auto-initialize on every MV3 Service Worker startup/wake so Chrome companion stays connected
+initBackgroundServices();
+
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   // Security: only accept messages originating from our own extension
   if (sender?.id && sender.id !== api.runtime.id) {
@@ -2839,6 +2860,19 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
       case "TASKBAR_HEARTBEAT": {
         await handleTaskbarHeartbeat(sender.tab?.id ?? null, msg.payload || null);
+        sendResponse({ ok: true });
+        break;
+      }
+
+      case "SUSPEND_COMPANION_HOTKEYS": {
+        if (companionPort && companionConnected) {
+          try {
+            companionPort.postMessage({
+              type: "suspend-hotkeys",
+              suspended: Boolean(msg.suspended)
+            });
+          } catch (_) {}
+        }
         sendResponse({ ok: true });
         break;
       }

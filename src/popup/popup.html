@@ -141,7 +141,10 @@
           </div>
         </div>
         <div id="keybind-editor-msg" class="micro-meta"></div>
-        <button id="btn-browser-shortcuts" type="button" class="link-btn link-btn-sm hidden">Open Browser Global Shortcuts</button>
+        <div class="editor-actions" style="margin-top:2px;">
+          <button id="btn-toggle-type-mode" type="button" class="link-btn link-btn-sm">Type combos manually</button>
+          <button id="btn-browser-shortcuts" type="button" class="link-btn link-btn-sm hidden">Chrome Global Shortcuts</button>
+        </div>
       </div>
 
       <div class="divider"></div>
@@ -204,6 +207,17 @@
           </div>
           <label class="switch switch-sm">
             <input type="checkbox" id="opt-taskbar-hide-fs" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="sub-setting-row">
+          <div class="sub-setting-left">
+            <span class="sub-setting-label">Hide When Picture-in-Picture Is Open</span>
+            <span class="micro-meta">Hides widget while PiP is open (OFF = show both widget &amp; PiP together)</span>
+          </div>
+          <label class="switch switch-sm">
+            <input type="checkbox" id="opt-taskbar-hide-pip" />
             <span class="slider"></span>
           </label>
         </div>
@@ -312,7 +326,7 @@
       <div class="footer-right">
         <a href="https://github.com/ZEKEyo/RawShuffle" target="_blank">GitHub</a>
         <span>·</span>
-        <span>v1.7.4</span>
+        <span>v1.7.5</span>
       </div>
     </footer>
   </div>

@@ -2815,7 +2815,52 @@
     if (compact) classes.push("rawshuffle-mobile");
     if (floating && isBarCollapsed) classes.push("rawshuffle-collapsed");
     classes.push(settings.enabled ? "is-active" : "is-inactive");
-    bar.className = classes.join(" ");
+    const nextClassName = classes.join(" ");
+    if (bar.className !== nextClassName) {
+      bar.className = nextClassName;
+    }
+
+    let statusLabel = "";
+    if (floating && isBarCollapsed) {
+      statusLabel = curIdx >= 0 && total > 0 ? `#${formatNumber(curIdx + 1)}/${formatNumber(total)}` : "RS";
+    } else if (isIndexing) {
+      const targetSuffix = declaredPlaylistTotal ? ` / ${formatNumber(declaredPlaylistTotal)}` : "";
+      statusLabel = compact
+        ? indexingProgress
+          ? `${formatNumber(indexingProgress)}${targetSuffix}…`
+          : "Loading…"
+        : indexingProgress
+        ? `Loading (${formatNumber(indexingProgress)}${targetSuffix} songs)…`
+        : "Loading full playlist…";
+    } else if (indexError) {
+      statusLabel = compact ? `Error: ${indexError}` : `Could not load playlist: ${indexError}`;
+    } else if (settings.enabled) {
+      statusLabel = compact ? posText : `RawShuffle · ${posText}`;
+    } else {
+      statusLabel = compact
+        ? total > 0
+          ? `Off · ${formatNumber(total)}`
+          : "Off"
+        : `RawShuffle Off · ${total > 0 ? `${formatNumber(total)} songs` : "Click to turn on"}`;
+    }
+
+    // Fast in-place text update when bar structure hasn't changed — prevents button hover flicker!
+    const structureSig = [
+      floating ? 1 : 0,
+      compact ? 1 : 0,
+      floating && isBarCollapsed ? 1 : 0,
+      settings.enabled ? 1 : 0,
+      total > 0 ? 1 : 0
+    ].join("|");
+    if (bar.dataset.rsStructure === structureSig && bar.childElementCount > 0) {
+      const lbl = bar.querySelector(".rs-label");
+      if (lbl && lbl.textContent !== statusLabel) {
+        lbl.textContent = statusLabel;
+      }
+      syncBarPlayPauseIcon();
+      return;
+    }
+    bar.dataset.rsStructure = structureSig;
 
     bar.textContent = "";
 
@@ -2835,7 +2880,7 @@
       ic.textContent = settings.enabled ? "✓" : "";
       const lbl = document.createElement("span");
       lbl.className = "rs-label rs-pos-compact";
-      lbl.textContent = curIdx >= 0 && total > 0 ? `#${formatNumber(curIdx + 1)}/${formatNumber(total)}` : "RS";
+      lbl.textContent = statusLabel;
       expandBtn.appendChild(ic);
       expandBtn.appendChild(lbl);
       bar.appendChild(expandBtn);
@@ -2856,28 +2901,6 @@
       dragHandle.textContent = "⋮⋮";
       bar.appendChild(dragHandle);
       attachBarDrag(dragHandle, bar);
-    }
-
-    let statusLabel = "";
-    if (isIndexing) {
-      const targetSuffix = declaredPlaylistTotal ? ` / ${formatNumber(declaredPlaylistTotal)}` : "";
-      statusLabel = compact
-        ? indexingProgress
-          ? `${formatNumber(indexingProgress)}${targetSuffix}…`
-          : "Loading…"
-        : indexingProgress
-        ? `Loading (${formatNumber(indexingProgress)}${targetSuffix} songs)…`
-        : "Loading full playlist…";
-    } else if (indexError) {
-      statusLabel = compact ? `Error: ${indexError}` : `Could not load playlist: ${indexError}`;
-    } else if (settings.enabled) {
-      statusLabel = compact ? posText : `RawShuffle · ${posText}`;
-    } else {
-      statusLabel = compact
-        ? total > 0
-          ? `Off · ${formatNumber(total)}`
-          : "Off"
-        : `RawShuffle Off · ${total > 0 ? `${formatNumber(total)} songs` : "Click to turn on"}`;
     }
 
     const toggleBtn = document.createElement("button");
@@ -3206,9 +3229,10 @@
       const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : (meta?.duration || 0);
       const paused = Boolean(video.paused || video.ended);
       const isLive = Boolean(meta?.isLive);
+      const isPip = Boolean(document.pictureInPictureElement || window.documentPictureInPicture?.window);
       const platform = isYouTubeMusic ? "ytmusic" : "youtube";
 
-      const sig = `${platform}|${vid}|${title}|${artist}|${paused ? 1 : 0}|${settings.enabled ? 1 : 0}|${playlistTracks.length}`;
+      const sig = `${platform}|${vid}|${title}|${artist}|${paused ? 1 : 0}|${isPip ? 1 : 0}|${settings.enabled ? 1 : 0}|${playlistTracks.length}`;
       const now = Date.now();
       if (!force && sig === lastTaskbarSentSig && now - lastTaskbarSentAt < 4500) {
         return;
@@ -3228,6 +3252,7 @@
             duration,
             paused,
             isLive,
+            isPip,
             enabled: Boolean(settings.enabled),
             playlistCount: playlistTracks.length
           }

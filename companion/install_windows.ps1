@@ -119,7 +119,7 @@ $FirefoxManifest = @{
     type = "stdio"
     allowed_extensions = @("rawshuffle@zekeyo.github.io")
 } | ConvertTo-Json -Depth 4
-Set-Content -Path $FirefoxManifestPath -Value $FirefoxManifest -Encoding UTF8
+[System.IO.File]::WriteAllText($FirefoxManifestPath, $FirefoxManifest, [System.Text.UTF8Encoding]::new($false))
 
 $FirefoxReg = "HKCU:\Software\Mozilla\NativeMessagingHosts\$HostName"
 New-Item -Path $FirefoxReg -Force | Out-Null
@@ -155,7 +155,7 @@ if ($ChromeExtensionId) {
         type = "stdio"
         allowed_origins = $AllowedOrigins.ToArray()
     } | ConvertTo-Json -Depth 4
-    Set-Content -Path $ChromeManifestPath -Value $ChromeManifest -Encoding UTF8
+    [System.IO.File]::WriteAllText($ChromeManifestPath, $ChromeManifest, [System.Text.UTF8Encoding]::new($false))
 
     $ChromiumTargets = @(
         @{ Name = "Chrome";   Path = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$HostName" },
