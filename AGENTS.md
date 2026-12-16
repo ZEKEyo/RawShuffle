@@ -3,7 +3,7 @@
 Technical instructions for AI coding agents working on `ZEKEyo/RawShuffle` (branch `main`).
 
 ## Project Overview
-RawShuffle is a free, privacy-first, unbiased CSPRNG playlist shuffler for YouTube, YouTube Music, and Spotify Web across 9 targets: Chrome/Edge/Firefox browser extensions, Android standalone APK, iOS Safari userscript, iOS LiveContainer IPA, iOS `.dylib` tweaks, Windows Companion (Discord RPC & global hotkeys), and Vencord/BetterDiscord plugins.
+RawShuffle is a free, privacy-first, unbiased CSPRNG playlist shuffler for YouTube, YouTube Music, and Spotify Web across 9 targets: Chrome/Edge/Firefox browser extensions, Android standalone APK, iOS Safari userscript, iOS LiveContainer IPA, iOS `.dylib` tweaks, 3-in-1 Windows Companion (Hotkeys, Taskbar Widget, Discord RPC), and Vencord/BetterDiscord plugins.
 
 ## Repository Layout
 - `src/` — Shared browser extension source (`content.js`, `page-bridge.js`, `spotify-content.js`, `spotify-bridge.js`, `rng.js`, `hotkeys.js`, `playlist-search.js`, `background.js`, `popup/`)
@@ -13,7 +13,7 @@ RawShuffle is a free, privacy-first, unbiased CSPRNG playlist shuffler for YouTu
 - `mobile/android-app/` — Kotlin Android standalone app
 - `mobile/ios-app/` — Swift iOS LiveContainer app (`project.yml`)
 - `mobile/ios-tweaks/` — Objective-C native iOS YouTube & Spotify `.dylib` tweaks
-- `companion/` — Optional Python Windows helper for Discord Rich Presence & global keyboard/mouse hotkeys
+- `companion/` — Optional 3-in-1 Python Windows Companion (global keyboard/mouse hotkeys, taskbar widget, and Discord Rich Presence)
 - `vencord-plugin/` — Vencord/Equicord & BetterDiscord `ActivityPriority` plugins
 - `docs/` — GitHub Pages landing page and privacy policy
 
@@ -23,3 +23,4 @@ RawShuffle is a free, privacy-first, unbiased CSPRNG playlist shuffler for YouTu
 - Keep `README.md`, `package.json`, and `manifests/*.json` versions aligned when cutting a release.
 - Privacy guarantee: zero telemetry, zero analytics, zero ads, and zero external tracking.
 - Use `[skip ci]` in docs-only commit messages when no release/build is needed.
+- **Keep `AGENTS.md` current:** When adding a major new feature, folder, target, or build/release rule, update `AGENTS.md` in the same commit (skip for small bugfixes or routine version bumps).

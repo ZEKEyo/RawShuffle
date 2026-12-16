@@ -3163,6 +3163,79 @@
     }
   }
 
+  let lastTaskbarSentSig = "";
+  let lastTaskbarSentAt = 0;
+
+  async function reportTaskbarWidget(force = false) {
+    if (window.__rawshuffleInLiveContainer || window.__rawshuffleInAndroidApp || isMobileYouTube) return;
+    if (!settings.taskbarWidgetEnabled) return;
+    try {
+      const video = getMainVideoElement();
+      const vid = getActiveVideoId();
+      const curIdx = getCurrentTrackIndex();
+      const indexedTrack = curIdx >= 0 ? playlistTracks[curIdx] : null;
+
+      if (!video || !vid) {
+        if (lastTaskbarSentSig !== "IDLE" || force) {
+          lastTaskbarSentSig = "IDLE";
+          lastTaskbarSentAt = Date.now();
+          api.runtime.sendMessage({ type: "TASKBAR_HEARTBEAT", payload: null }).catch(() => {});
+        }
+        return;
+      }
+
+      const meta = await requestTrackMetaFromBridge(260);
+      if (meta?.isAd) return;
+
+      const title =
+        meta?.title ||
+        indexedTrack?.title ||
+        document.querySelector("ytmusic-player-bar .title, ytd-watch-metadata h1 yt-formatted-string, h1.ytd-video-primary-info-renderer")?.textContent?.trim() ||
+        document.title.replace(/\s*-\s*YouTube(\s+Music)?$/i, "").trim();
+      if (!title) return;
+
+      const artist =
+        meta?.artist ||
+        meta?.channelName ||
+        indexedTrack?.artist ||
+        indexedTrack?.channel ||
+        document.querySelector("ytmusic-player-bar .byline, ytd-channel-name a")?.textContent?.trim() ||
+        "";
+
+      const curTime = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+      const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : (meta?.duration || 0);
+      const paused = Boolean(video.paused || video.ended);
+      const isLive = Boolean(meta?.isLive);
+      const platform = isYouTubeMusic ? "ytmusic" : "youtube";
+
+      const sig = `${platform}|${vid}|${title}|${artist}|${paused ? 1 : 0}|${settings.enabled ? 1 : 0}|${playlistTracks.length}`;
+      const now = Date.now();
+      if (!force && sig === lastTaskbarSentSig && now - lastTaskbarSentAt < 4500) {
+        return;
+      }
+      lastTaskbarSentSig = sig;
+      lastTaskbarSentAt = now;
+
+      api.runtime
+        .sendMessage({
+          type: "TASKBAR_HEARTBEAT",
+          payload: {
+            platform,
+            title,
+            artist,
+            trackId: vid,
+            currentTime: curTime,
+            duration,
+            paused,
+            isLive,
+            enabled: Boolean(settings.enabled),
+            playlistCount: playlistTracks.length
+          }
+        })
+        .catch(() => {});
+    } catch (_) {}
+  }
+
   function syncCustomHotkeyListener() {
     if (!window.RawShuffleHotkeys) return;
     if (!customHotkeyListener) {
@@ -3373,78 +3446,6 @@
         }
       } catch (_) {}
     };
-  let lastTaskbarSentSig = "";
-  let lastTaskbarSentAt = 0;
-
-  async function reportTaskbarWidget(force = false) {
-    if (window.__rawshuffleInLiveContainer || window.__rawshuffleInAndroidApp || isMobileYouTube) return;
-    if (!settings.taskbarWidgetEnabled) return;
-    try {
-      const video = getMainVideoElement();
-      const vid = getActiveVideoId();
-      const curIdx = getCurrentTrackIndex();
-      const indexedTrack = curIdx >= 0 ? playlistTracks[curIdx] : null;
-
-      if (!video || !vid) {
-        if (lastTaskbarSentSig !== "IDLE" || force) {
-          lastTaskbarSentSig = "IDLE";
-          lastTaskbarSentAt = Date.now();
-          api.runtime.sendMessage({ type: "TASKBAR_HEARTBEAT", payload: null }).catch(() => {});
-        }
-        return;
-      }
-
-      const meta = await requestTrackMetaFromBridge(260);
-      if (meta?.isAd) return;
-
-      const title =
-        meta?.title ||
-        indexedTrack?.title ||
-        document.querySelector("ytmusic-player-bar .title, ytd-watch-metadata h1 yt-formatted-string, h1.ytd-video-primary-info-renderer")?.textContent?.trim() ||
-        document.title.replace(/\s*-\s*YouTube(\s+Music)?$/i, "").trim();
-      if (!title) return;
-
-      const artist =
-        meta?.artist ||
-        meta?.channelName ||
-        indexedTrack?.artist ||
-        indexedTrack?.channel ||
-        document.querySelector("ytmusic-player-bar .byline, ytd-channel-name a")?.textContent?.trim() ||
-        "";
-
-      const curTime = Number.isFinite(video.currentTime) ? video.currentTime : 0;
-      const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : (meta?.duration || 0);
-      const paused = Boolean(video.paused || video.ended);
-      const isLive = Boolean(meta?.isLive);
-      const platform = isYouTubeMusic ? "ytmusic" : "youtube";
-
-      const sig = `${platform}|${vid}|${title}|${artist}|${paused ? 1 : 0}|${settings.enabled ? 1 : 0}|${playlistTracks.length}`;
-      const now = Date.now();
-      if (!force && sig === lastTaskbarSentSig && now - lastTaskbarSentAt < 4500) {
-        return;
-      }
-      lastTaskbarSentSig = sig;
-      lastTaskbarSentAt = now;
-
-      api.runtime
-        .sendMessage({
-          type: "TASKBAR_HEARTBEAT",
-          payload: {
-            platform,
-            title,
-            artist,
-            trackId: vid,
-            currentTime: curTime,
-            duration,
-            paused,
-            isLive,
-            enabled: Boolean(settings.enabled),
-            playlistCount: playlistTracks.length
-          }
-        })
-        .catch(() => {});
-    } catch (_) {}
-  }
 
     window.addEventListener("beforeunload", () => {
       persistPlayingStateBeforeReload();
