@@ -1,4 +1,5 @@
-import definePlugin from "@utils/types";
+import { definePluginSettings } from "@api/Settings";
+import definePlugin, { OptionType } from "@utils/types";
 import { findStore, findStoreLazy } from "@webpack";
 import { UserStore } from "@webpack/common";
 
@@ -7,11 +8,26 @@ interface Activity {
     name?: string;
     application_id?: string;
     session_id?: string;
+    created_at?: number;
     details?: string;
     state?: string;
+    assets?: { large_image?: string; large_text?: string; small_image?: string; small_text?: string };
     timestamps?: { start?: number; end?: number };
     buttons?: unknown[];
 }
+
+const RAWSHUFFLE_APP_IDS = new Set([
+    "1581646881447223368", // RawShuffle YouTube
+    "1581646950430675119"  // RawShuffle YouTube Music
+]);
+
+const settings = definePluginSettings({
+    mobileCarouselSongTitle: {
+        type: OptionType.BOOLEAN,
+        description: "Show 'Song - Artist' on Discord Mobile's Messages activity carousel to match Spotify's medium card (also changes the full profile header to 'Listening to Song - Artist').",
+        default: true
+    }
+});
 
 interface RunningGame {
     id?: string;
@@ -26,6 +42,8 @@ const RunningGameStore = findStoreLazy("RunningGameStore") as {
 };
 
 let lastGameActivity: Activity | null = null;
+let lastRawShuffleTrackSig = "";
+let lastRawShuffleTrackCreatedAt = 0;
 let webpackPatchHits = 0;
 
 // Keep stable per-store memoized output references so React 18 useSyncExternalStore never thrashes
@@ -64,9 +82,52 @@ function activityRank(type?: number): number {
     return 6;                 // Hang status / other
 }
 
+function isRawShuffleListening(a?: Activity): boolean {
+    if (!a || a.type !== 2) return false;
+    if (a.application_id && RAWSHUFFLE_APP_IDS.has(String(a.application_id))) return true;
+    if (a.assets?.small_text === "via RawShuffle") return true;
+    return false;
+}
+
+function applyMobileCarouselName(a: Activity): Activity {
+    if (!isRawShuffleListening(a)) return a;
+    const details = String(a.details || "").trim();
+    const state = String(a.state || "").trim();
+
+    // Bump created_at on every real track change (matches native Spotify's per-song created_at
+    // so Discord Mobile's Messages activity carousel recognizes a new song instead of reusing
+    // the cached card from the first track on the same IPC pipe)
+    const trackSig = `${a.application_id ?? ""}|${details}|${state}|${a.assets?.large_image ?? ""}`;
+    if (trackSig !== lastRawShuffleTrackSig) {
+        lastRawShuffleTrackSig = trackSig;
+        lastRawShuffleTrackCreatedAt = Date.now();
+    }
+
+    let nextName = a.name;
+    if (settings.store.mobileCarouselSongTitle && details) {
+        let formatted = details;
+        if (
+            state &&
+            state !== "YouTube" &&
+            state !== "YouTube Music" &&
+            state.toLowerCase() !== details.toLowerCase()
+        ) {
+            formatted = `${details} - ${state}`;
+        }
+        if (formatted.length > 128) {
+            formatted = formatted.slice(0, 127).trimEnd() + "…";
+        }
+        nextName = formatted;
+    }
+
+    const nextCreatedAt = lastRawShuffleTrackCreatedAt || a.created_at;
+    if (a.name === nextName && a.created_at === nextCreatedAt) return a;
+    return { ...a, name: nextName, created_at: nextCreatedAt };
+}
+
 function buildSig(list: Activity[]): string {
     return list
-        .map((a) => `${a?.type ?? ""}|${a?.application_id ?? ""}|${a?.name ?? ""}|${a?.details ?? ""}|${a?.state ?? ""}|${a?.timestamps?.start ?? ""}`)
+        .map((a) => `${a?.type ?? ""}|${a?.application_id ?? ""}|${a?.name ?? ""}|${a?.details ?? ""}|${a?.state ?? ""}|${a?.assets?.large_image ?? ""}|${a?.assets?.large_text ?? ""}|${a?.created_at ?? ""}|${a?.timestamps?.start ?? ""}`)
         .join(";;");
 }
 
@@ -88,8 +149,25 @@ function prioritizeList(activities: Activity[], cacheKey: string): Activity[] {
         }
     }
 
+    // Optionally format RawShuffle Listening activity.name as "Song - Artist" so Discord Mobile's
+    // Messages activity carousel matches Spotify's medium card layout
+    let renamed = false;
+    const formatted = working.map((a) => {
+        const next = applyMobileCarouselName(a);
+        if (next !== a) renamed = true;
+        return next;
+    });
+    if (renamed) {
+        working = formatted;
+    }
+
     if (working.length < 2) {
-        memoByKey.set(cacheKey, { sig: buildSig(working), list: working });
+        const sig = buildSig(working);
+        const prev = memoByKey.get(cacheKey);
+        if (prev && prev.sig === sig && prev.list.length === working.length) {
+            return prev.list;
+        }
+        memoByKey.set(cacheKey, { sig, list: working });
         return working;
     }
 
@@ -142,8 +220,9 @@ function wrapStoreMethod(storeName: string, methodName: string, wrapperFactory: 
 
 export default definePlugin({
     name: "ActivityPriority",
-    description: "Keeps running games (Playing) pinned ahead of Listening activities (YouTube/YT Music RPC) both locally and over Discord Gateway.",
+    description: "Keeps running games (Playing) pinned ahead of Listening activities (YouTube/YT Music RPC) and formats RawShuffle's mobile Messages carousel as 'Song - Artist'.",
     authors: [{ name: "ZEKEyo", id: 0n }],
+    settings,
 
     // Layer 1: Exact unique LocalActivityStore anchor (same anchor used by Vencord's IgnoreActivities)
     // Sorts the internal activity array BEFORE SelfPresenceStore sends PRESENCE_UPDATE to Discord's Gateway!
@@ -234,6 +313,8 @@ export default definePlugin({
         }
         memoByKey.clear();
         lastGameActivity = null;
+        lastRawShuffleTrackSig = "";
+        lastRawShuffleTrackCreatedAt = 0;
         delete (window as any).__rsActivityPriorityDebug;
     }
 });

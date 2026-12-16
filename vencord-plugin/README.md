@@ -1,7 +1,9 @@
 # Optional Discord Plugin: `ActivityPriority` (Show Games + YouTube Simultaneously)
 
 ## Why Does This Plugin Exist?
-By default, Discord only gives **Spotify** built-in secondary status priority. For third-party Rich Presence like **Listening to YouTube / YouTube Music**, Discord ranks activities by whichever updated most recently—so every time your song changes or its live **Listen Along** timestamp refreshes, Discord temporarily bumps YouTube ahead of your running game (like **VALORANT**) in the member list.
+By default, Discord gives **Spotify** two first-party privileges that third-party Rich Presence apps (like **YouTube / YouTube Music**) cannot access over standard local IPC:
+1. **Secondary status priority while gaming:** Without this plugin, Discord ranks activities by whichever updated most recently—so every time your song changes or its live **Listen Along** timestamp refreshes, Discord temporarily bumps YouTube ahead of your running game (like **VALORANT**) in the member list.
+2. **Discord Mobile Messages activity carousel (`Song - Artist`):** On Discord Mobile's top **Messages** activity shelf (medium card), Spotify uses a hardcoded layout showing **`Song Title - Artist`**, whereas third-party RPC apps are locked to their Developer Portal app name (e.g., **`YouTube`**). `ActivityPriority` includes a toggleable **Mobile Carousel: Show 'Song - Artist'** setting (enabled by default in Plugin Settings) that formats RawShuffle's activity name over the Gateway as **`Song Title - Artist`** to match Spotify's medium card. *(Note: because Discord's full profile card header also reads `activity.name`, turning this on changes the full profile header from "Listening to YouTube" to "Listening to Song - Artist"; you can toggle it off anytime in Plugin Settings.)*
 
 You have **three ways** to handle this—pick whichever fits your setup:
 

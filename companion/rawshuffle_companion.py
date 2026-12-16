@@ -299,6 +299,35 @@ def build_discord_activity_payload(track_data):
 
     thumbnail = sanitize_thumbnail_url(track_data.get("thumbnail"), video_id)
 
+    large_text_raw = track_data.get("album") or f"{platform_label} · via RawShuffle"
+    if track_data.get("showPlaylistInfo"):
+        pl_title = str(track_data.get("playlistTitle") or "").strip()
+        try:
+            pl_idx = max(0, int(track_data.get("playlistIndex") or 0))
+        except Exception:
+            pl_idx = 0
+        try:
+            pl_tot = max(0, int(track_data.get("playlistTotal") or 0))
+        except Exception:
+            pl_tot = 0
+
+        if pl_title and pl_idx > 0 and pl_tot > 0:
+            suffix = f" (#{pl_idx:,}/{pl_tot:,})"
+            max_title = max(12, 128 - len("Playlist: ") - len(suffix))
+            if len(pl_title) > max_title:
+                pl_title = pl_title[: max_title - 1].rstrip() + "…"
+            large_text_raw = f"Playlist: {pl_title}{suffix}"
+        elif pl_title and pl_tot > 0:
+            suffix = f" ({pl_tot:,} songs)"
+            max_title = max(12, 128 - len("Playlist: ") - len(suffix))
+            if len(pl_title) > max_title:
+                pl_title = pl_title[: max_title - 1].rstrip() + "…"
+            large_text_raw = f"Playlist: {pl_title}{suffix}"
+        elif pl_title:
+            large_text_raw = f"Playlist: {pl_title}"
+        elif pl_idx > 0 and pl_tot > 0:
+            large_text_raw = f"Playlist (#{pl_idx:,}/{pl_tot:,})"
+
     activity = {
         "type": 2,  # Listening
         "status_display_type": status_display_type,
@@ -307,7 +336,7 @@ def build_discord_activity_payload(track_data):
         "assets": {
             "large_image": thumbnail[:256],
             "large_text": sanitize_discord_str(
-                track_data.get("album") or f"{platform_label} · via RawShuffle",
+                large_text_raw,
                 fallback=platform_label,
                 max_len=128
             ),
@@ -1208,6 +1237,7 @@ def main():
             activity.get("details"),
             activity.get("state"),
             activity.get("status_display_type"),
+            activity.get("assets", {}).get("large_text"),
             activity.get("buttons"),
             ts_start // 4,  # 4-second bucket absorbs minor clock jitter
         ], separators=(",", ":"))
@@ -1259,6 +1289,14 @@ def main():
                         discord_state["track_base_pos"] = new_pos
                         discord_state["track_start_wall_sec"] = max(1, int(time.time() - new_pos))
                         force_next = True
+
+                prev_track = discord_state["desired_track"] or {}
+                if (
+                    bool(t_copy.get("showPlaylistInfo")) != bool(prev_track.get("showPlaylistInfo"))
+                    or bool(t_copy.get("showListenAlong", True)) != bool(prev_track.get("showListenAlong", True))
+                    or str(t_copy.get("playlistTitle") or "") != str(prev_track.get("playlistTitle") or "")
+                ):
+                    force_next = True
 
                 discord_state["desired_track"] = t_copy
                 discord_state["desired_at"] = now_mono

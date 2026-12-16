@@ -21,12 +21,14 @@
     lavaRandEnabled: false,
     ytBarFloating: false,
     customHotkeys: null,
-    discordRpcEnabled: false
+    discordRpcEnabled: false,
+    discordShowPlaylistInfo: false
   };
   let companionConnected = false;
   let customHotkeyListener = null;
 
   let currentPlaylistId = null;
+  let currentPlaylistTitle = "";
   let playlistTracks = [];
   let isIndexing = false;
   let indexError = "";
@@ -227,6 +229,7 @@
       const payload = {
         ts: Date.now(),
         tracks: playlistTracks,
+        playlistTitle: currentPlaylistTitle,
         historyStack: historyStack.slice(-400),
         historyPointer,
         playCounts,
@@ -244,6 +247,7 @@
       const data = JSON.parse(raw);
       if (Array.isArray(data.tracks) && data.tracks.length > 0 && Date.now() - data.ts < 30 * 60 * 1000) {
         playlistTracks = data.tracks;
+        currentPlaylistTitle = typeof data.playlistTitle === "string" ? data.playlistTitle : "";
         historyStack = Array.isArray(data.historyStack) ? data.historyStack : [];
         historyPointer = typeof data.historyPointer === "number" ? data.historyPointer : historyStack.length - 1;
         playCounts = data.playCounts || {};
@@ -588,6 +592,91 @@
       musicVideoType,
       playlistSetVideoId,
       watchParams
+    };
+  }
+
+  // Extract playlist title from YouTube / YouTube Music playlist JSON
+  function extractDeclaredPlaylistTitle(rootNode) {
+    let found = "";
+    const pick = (raw) => {
+      const s = String(raw || "").replace(/\s+/g, " ").trim();
+      if (s && !found) found = s;
+    };
+    const visit = (node) => {
+      if (!node || typeof node !== "object" || found) return;
+      if (Array.isArray(node)) {
+        for (const el of node) visit(el);
+        return;
+      }
+      if (node.playlistMetadataRenderer?.title) {
+        pick(node.playlistMetadataRenderer.title);
+        if (found) return;
+      }
+      const header =
+        node.musicResponsiveHeaderRenderer ||
+        node.musicDetailHeaderRenderer ||
+        node.playlistHeaderRenderer;
+      if (header?.title) {
+        pick(extractTextNode(header.title));
+        if (found) return;
+      }
+      if (node.pageHeaderViewModel?.title?.dynamicTextViewModel?.text) {
+        pick(extractTextNode(node.pageHeaderViewModel.title.dynamicTextViewModel.text));
+        if (found) return;
+      }
+      for (const k of Object.keys(node)) {
+        if (k === "musicPlaylistShelfRenderer" || k === "musicShelfRenderer" || k === "musicCarouselShelfRenderer") {
+          continue;
+        }
+        visit(node[k]);
+      }
+    };
+    visit(rootNode);
+    return found;
+  }
+
+  function getCurrentPlaylistTitle(pid) {
+    if (!pid) return "";
+    if (currentPlaylistId === pid && currentPlaylistTitle) {
+      return currentPlaylistTitle;
+    }
+    const selectors = isYouTubeMusic
+      ? [
+          "ytmusic-responsive-header-renderer h1",
+          "ytmusic-detail-header-renderer h2",
+          "ytmusic-queue-header-renderer .title",
+          "ytmusic-player-queue .header .title"
+        ]
+      : [
+          "ytd-playlist-panel-renderer h3.title a",
+          "ytd-playlist-panel-renderer h3.title yt-formatted-string",
+          "ytd-playlist-panel-renderer #header-description h3 a",
+          "ytd-playlist-header-renderer h1 yt-formatted-string",
+          "yt-page-header-renderer h1"
+        ];
+    for (const sel of selectors) {
+      const txt = document.querySelector(sel)?.textContent?.replace(/\s+/g, " ")?.trim();
+      if (txt && txt.length >= 2) {
+        if (currentPlaylistId === pid) currentPlaylistTitle = txt;
+        return txt;
+      }
+    }
+    if (pid === "LM") return "Liked Music";
+    if (pid === "LL") return isYouTubeMusic ? "Liked Music" : "Liked Videos";
+    if (pid === "WL") return "Watch Later";
+    return "";
+  }
+
+  function getFallbackPlaylistPosition() {
+    if (isYouTubeMusic) return { index: 0, total: 0 };
+    const txt = document.querySelector("ytd-playlist-panel-renderer .index-message-wrapper")?.textContent || "";
+    const m = txt.match(/(\d[\d,]*)\s*\/\s*(\d[\d,]*)/);
+    if (!m) return { index: 0, total: 0 };
+    const idx = parseInt(m[1].replace(/,/g, ""), 10);
+    const tot = parseInt(m[2].replace(/,/g, ""), 10);
+    return {
+      index: Number.isFinite(idx) && idx > 0 ? idx : 0,
+      total: Number.isFinite(tot) && tot > 0 ? tot : 0
     };
   }
 
@@ -1041,6 +1130,7 @@
           if (firstRes && firstRes.ok) {
             const firstJson = await firstRes.json();
             declaredPlaylistTotal = extractDeclaredPlaylistCount(firstJson);
+            currentPlaylistTitle = extractDeclaredPlaylistTitle(firstJson) || currentPlaylistTitle;
             collectYtmPlaylistOnly(firstJson, playlistId, items, initialConts, false);
             renderUI(items.length);
           }
@@ -1062,6 +1152,7 @@
 
         if (initialData) {
           declaredPlaylistTotal = extractDeclaredPlaylistCount(initialData);
+          currentPlaylistTitle = extractDeclaredPlaylistTitle(initialData) || currentPlaylistTitle;
           collectPlaylistItemsAndContinuation(initialData, items, initialConts);
           renderUI(items.length);
         } else if (apiKey) {
@@ -1083,6 +1174,8 @@
           });
           if (firstRes && firstRes.ok) {
             const firstJson = await firstRes.json();
+            declaredPlaylistTotal = extractDeclaredPlaylistCount(firstJson);
+            currentPlaylistTitle = extractDeclaredPlaylistTitle(firstJson) || currentPlaylistTitle;
             collectPlaylistItemsAndContinuation(firstJson, items, initialConts);
             renderUI(items.length);
           }
@@ -3003,6 +3096,14 @@
       const album = meta.album || indexedTrack?.album || "";
       const thumbnail = meta.thumbnail || indexedTrack?.thumbnail || `https://i.ytimg.com/vi/${meta.videoId}/hqdefault.jpg`;
       const rawshuffleOnPlaylist = Boolean(settings.enabled && pid);
+      const playlistTitle = pid ? getCurrentPlaylistTitle(pid) : "";
+      let playlistIndex = pid && curIdx >= 0 ? curIdx + 1 : 0;
+      let playlistTotal = pid && playlistTracks.length > 0 ? playlistTracks.length : 0;
+      if (pid && playlistTotal === 0) {
+        const fbPos = getFallbackPlaylistPosition();
+        playlistIndex = fbPos.index;
+        playlistTotal = fbPos.total;
+      }
 
       const sig = [
         meta.platform,
@@ -3015,7 +3116,8 @@
         meta.attributedArtist || "",
         meta.attributedSong || "",
         meta.descriptionSnippet ? 1 : 0,
-        meta.category || ""
+        meta.category || "",
+        settings.discordShowPlaylistInfo ? `${playlistTitle}#${playlistIndex}/${playlistTotal}` : ""
       ].join("|");
       const now = Date.now();
       const prevVid = lastRpcSentSig ? lastRpcSentSig.split("|")[1] : "";
@@ -3049,7 +3151,10 @@
             album,
             thumbnail,
             rawshuffleActive: rawshuffleOnPlaylist,
-            playlistId: pid || null
+            playlistId: pid || null,
+            playlistTitle,
+            playlistIndex,
+            playlistTotal
           }
         })
         .catch(() => {});
@@ -3179,6 +3284,7 @@
     if (pid) {
       if (pid !== currentPlaylistId) {
         playlistTracks = [];
+        currentPlaylistTitle = "";
         historyStack = [];
         historyPointer = -1;
         playCounts = {};
@@ -3190,6 +3296,7 @@
       }
     } else {
       currentPlaylistId = null;
+      currentPlaylistTitle = "";
       playlistTracks = [];
     }
 

@@ -69,6 +69,7 @@ const els = {
   optDiscordMusicOnly: document.getElementById("opt-discord-music-only"),
   optDiscordGamePriority: document.getElementById("opt-discord-game-priority"),
   optDiscordListenAlong: document.getElementById("opt-discord-listen-along"),
+  optDiscordPlaylistInfo: document.getElementById("opt-discord-playlist-info"),
   btnDiscordAppIds: document.getElementById("btn-discord-app-ids"),
   discordAppIdEditor: document.getElementById("discord-appid-editor"),
   inputDiscordYtId: document.getElementById("input-discord-yt-id"),
@@ -580,6 +581,9 @@ async function refreshUI() {
     els.optDiscordMusicOnly.checked = settings.discordMusicOnly !== false;
     els.optDiscordGamePriority.checked = settings.discordGamePriority !== false;
     els.optDiscordListenAlong.checked = settings.discordListenAlong !== false;
+    if (els.optDiscordPlaylistInfo) {
+      els.optDiscordPlaylistInfo.checked = Boolean(settings.discordShowPlaylistInfo);
+    }
     els.discordSubControls.classList.toggle("hidden", !rpcOn);
 
     if (rpcOn) {
@@ -849,6 +853,14 @@ els.optDiscordListenAlong?.addEventListener("change", async () => {
   await api.runtime.sendMessage({
     type: "UPDATE_SETTINGS",
     patch: { discordListenAlong: els.optDiscordListenAlong.checked }
+  });
+  await refreshUI();
+});
+
+els.optDiscordPlaylistInfo?.addEventListener("change", async () => {
+  await api.runtime.sendMessage({
+    type: "UPDATE_SETTINGS",
+    patch: { discordShowPlaylistInfo: els.optDiscordPlaylistInfo.checked }
   });
   await refreshUI();
 });

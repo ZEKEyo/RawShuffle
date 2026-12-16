@@ -23,6 +23,7 @@ const DEFAULT_SETTINGS = {
   discordMusicOnly: true,       // Strict music-only filter (ON by default)
   discordGamePriority: true,    // Pause YouTube RPC automatically whenever a game is running
   discordListenAlong: true,     // Show live timestamped "Listen Along" button on Discord profile
+  discordShowPlaylistInfo: false,// Optional playlist name & track position on full Discord profile card
   discordYtAppId: "",           // Optional custom Discord Developer Application ID ("YouTube")
   discordYtmAppId: "",          // Optional custom Discord Developer Application ID ("YouTube Music")
   taskbarWidgetEnabled: false,  // Optional Windows Taskbar Now-Playing Widget (via Windows Companion)
@@ -58,6 +59,7 @@ const ALLOWED_SETTINGS_KEYS = new Set([
   "discordMusicOnly",
   "discordGamePriority",
   "discordListenAlong",
+  "discordShowPlaylistInfo",
   "discordYtAppId",
   "discordYtmAppId",
   "taskbarWidgetEnabled",
@@ -2543,7 +2545,12 @@ async function handleDiscordHeartbeat(tabId, payload) {
     duration: effectivePayload.duration || 0,
     currentTime: effectivePayload.currentTime || 0,
     isLive: Boolean(effectivePayload.isLive),
-    showListenAlong: settings.discordListenAlong !== false
+    showListenAlong: settings.discordListenAlong !== false,
+    showPlaylistInfo: Boolean(settings.discordShowPlaylistInfo),
+    playlistId: effectivePayload.playlistId || "",
+    playlistTitle: effectivePayload.playlistTitle || "",
+    playlistIndex: Number.isFinite(effectivePayload.playlistIndex) ? effectivePayload.playlistIndex : 0,
+    playlistTotal: Number.isFinite(effectivePayload.playlistTotal) ? effectivePayload.playlistTotal : 0
   };
 
   const startEpoch = Math.floor(Date.now() / 1000) - Math.floor(trackObj.currentTime || 0);
@@ -2556,7 +2563,11 @@ async function handleDiscordHeartbeat(tabId, payload) {
     trackObj.statusDisplayType,
     trackObj.duration ? Math.round(trackObj.duration) : 0,
     trackObj.isLive,
-    trackObj.showListenAlong
+    trackObj.showListenAlong,
+    trackObj.showPlaylistInfo,
+    trackObj.showPlaylistInfo ? trackObj.playlistTitle : "",
+    trackObj.showPlaylistInfo ? trackObj.playlistIndex : 0,
+    trackObj.showPlaylistInfo ? trackObj.playlistTotal : 0
   ]);
   const sameAsLast =
     payloadSig === discordLastPayloadSig &&
@@ -2701,6 +2712,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           "discordMusicOnly" in patch ||
           "discordGamePriority" in patch ||
           "discordListenAlong" in patch ||
+          "discordShowPlaylistInfo" in patch ||
           "discordYtAppId" in patch ||
           "discordYtmAppId" in patch
         ) {
