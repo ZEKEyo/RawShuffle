@@ -27,7 +27,7 @@ Every GitHub Release automatically builds and attaches all **9 platform assets**
 
 | Platform | Supported Services | How to Install | Highlights |
 | :--- | :--- | :--- | :--- |
-| **Chrome, Brave, Vivaldi, Opera** *(Desktop & Vivaldi Android)* | YouTube, YT Music, Spotify Web *(opt-in)* | **[Chrome Web Store](https://chromewebstore.google.com/detail/kpgjodgagibnijgjbedbfpnmddijijdh)** | Universal keyboard & mouse hotkeys in-tab + built-in global `Ctrl+Shift+7`–`0` + optional Windows helper for global keyboard & mouse combos. |
+| **Chrome, Brave, Vivaldi, Opera, Zephium** *(Desktop & Vivaldi Android)* | YouTube, YT Music, Spotify Web *(opt-in)* | **[Chrome Web Store](https://chromewebstore.google.com/detail/kpgjodgagibnijgjbedbfpnmddijijdh)** | Universal keyboard & mouse hotkeys in-tab + built-in global `Ctrl+Shift+7`–`0` + optional Windows helper for global keyboard & mouse combos. |
 | **Microsoft Edge** *(Desktop & Android)* | YouTube, YT Music, Spotify Web *(opt-in)* | **[Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/rawshuffle-%E2%80%94-true-random-/ifnjccbiadefmpkbdlihamcfdpahbhcm)** | Universal keyboard & mouse hotkeys in-tab + built-in global `Ctrl+Shift+7`–`0` + optional Windows helper for global keyboard & mouse combos. |
 | **Mozilla Firefox** *(Desktop & Android)* | YouTube, YT Music, Spotify Web *(opt-in)* | **[Firefox Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/rawshuffle/)** | Auto-pinned to toolbar; universal keyboard & mouse hotkeys in-tab; pairs great with uBlock Origin on Firefox Android; optional Windows helper for unfocused desktop keyboard & mouse combos. |
 | **Android Standalone App** *(Android 8.0+)* | YouTube, YT Music | Download **[`RawShuffle-Android.apk`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffle-Android.apk)** *(or track via [Obtainium](https://github.com/ImranR98/Obtainium))* | Direct install, never expires. Background audio, Lock Screen/Bluetooth/Android Auto controls, native PiP, and in-app sign-in. See [`mobile/android-app/`](mobile/android-app/). |
@@ -56,7 +56,7 @@ Every GitHub Release automatically builds and attaches all **9 platform assets**
 ---
 
 ## Windows Companion: 1 Installer, 3 Independent Toggles
-Installing [`rawshuffle-windows-companion.zip`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip) once (no Administrator password required) unlocks **three modular Windows desktop features** across **Chrome, Edge, Brave, Vivaldi, Opera, Firefox, and Spotify Desktop**:
+Installing [`rawshuffle-windows-companion.zip`](https://github.com/ZEKEyo/RawShuffle/releases/latest/download/rawshuffle-windows-companion.zip) once (no Administrator password required) unlocks **three modular Windows desktop features** across **Chrome, Edge, Brave, Vivaldi, Opera, Zephium, Firefox, and Spotify Desktop**:
 
 1. **Windows Background Hotkeys** — global keyboard & mouse button combos (`Alt+F5`–`F8`, `Alt+Mouse4`, `MiddleClick`, etc.) while minimized or gaming.
 2. **Windows Taskbar Now-Playing Widget** — clean, dark/light-adaptive Windows 11 taskbar pill with track name, live elapsed/total time, Search, Prev/Play/Next, Refresh, Settings, Compact Mode, and exact active-tab auto-hide.
@@ -88,7 +88,8 @@ Turn on **Show Now-Playing Widget on Taskbar** in the RawShuffle popup for a cle
 - **Track Info & Controls:** Displays track title, live elapsed/total timer (`1:24 / 3:45`), razor-thin progress bar, and 1-click **Search (`⌕`), Previous (`⏮`), Play/Pause (`⏸`/`▶`), Next (`⏭`), Refresh (`↻`), and Settings (`⚙`)** buttons. Click the title to jump right back to the playing tab or Spotify window, or drag horizontally to place it anywhere along the taskbar.
 - **Exact Active-Tab & Fullscreen Auto-Hide:** Automatically hides when you are looking at the exact browser tab playing audio, when Spotify Desktop is focused, or during fullscreen games/videos.
 - **Compact Mode & Synced Turn-Off:** Toggle **Compact Mode** (in the popup or the widget's `⚙` menu) for a ~37% narrower pill on crowded taskbars, or click **Turn Off Taskbar Widget** inside `⚙` to disable it in sync with RawShuffle settings.
-- **Works Across All Supported Browsers & Spotify Desktop:** Supports Chrome, Edge, Brave, Vivaldi, Opera, Firefox (YouTube, YT Music, Spotify Web) and **Spotify Desktop** (`RawShuffle-Spicetify`) via localhost-only `127.0.0.1:41937`. Using Spotify Desktop without a browser open? Run `Start-Taskbar-Widget.bat` inside `%LOCALAPPDATA%\RawShuffle-Hotkeys`.
+- **Works Across All Supported Browsers & Spotify Desktop:** Supports Chrome, Edge, Brave, Vivaldi, Opera, Zephium, Firefox (YouTube, YT Music, Spotify Web) and **Spotify Desktop** (`RawShuffle-Spicetify`) via localhost-only `127.0.0.1:41937`. Using Spotify Desktop without a browser open? Run `Start-Taskbar-Widget.bat` inside `%LOCALAPPDATA%\RawShuffle-Hotkeys`.
+- **Zephium Browser (Windows):** Install RawShuffle from the Chrome Web Store inside Zephium. The companion recognizes Zephium's window (`zephium-desktop.exe`), so the widget hides while you look at the playing tab, just like in other browsers. Updating from an older companion? Run `Install-Windows-Hotkeys.bat` again.
 
 ### Companion Security Summary
 Every file in [`companion/`](companion/) is readable plain text using only Python 3's standard library:

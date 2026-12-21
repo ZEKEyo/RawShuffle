@@ -619,7 +619,7 @@ NON_GAME_EXES = {
     # Browsers
     "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "vivaldi.exe",
     "opera.exe", "opera_gx.exe", "waterfox.exe", "librewolf.exe", "arc.exe",
-    "zen.exe", "tor.exe", "iexplore.exe",
+    "zen.exe", "tor.exe", "iexplore.exe", "zephium-desktop.exe",
     # Chat, Media, Streaming, Recording
     "discord.exe", "discordptb.exe", "discordcanary.exe", "spotify.exe",
     "vlc.exe", "mpv.exe", "mpc-hc64.exe", "mpc-be64.exe", "wmplayer.exe",

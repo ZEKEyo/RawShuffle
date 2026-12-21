@@ -51,6 +51,7 @@ BROWSER_EXES = {
     "librewolf.exe",
     "waterfox.exe",
     "chromium.exe",
+    "zephium-desktop.exe",
 }
 
 ALLOWED_COMMANDS = {
