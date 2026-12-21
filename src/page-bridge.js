@@ -45,6 +45,9 @@
   let avLastSwitchAttemptAt = 0;
   let userManualSeekAt = 0;
   let startZeroGuard = null; // { token, targetVid, beforeVid, startedAt, expiresAt, seeksDone }
+  // The song the player held when the latest skip started, so the song being left is never
+  // rewound or restarted while the next one is still loading (slow SPA swaps, e.g. WebView2)
+  let skipOrigin = null; // { token, beforeVid, targetVid, armedAt }
 
   try {
     const savedPref = sessionStorage.getItem(AV_PREF_KEY);
@@ -837,6 +840,8 @@
     const video = getMainVideoElement();
     silenceGhostPlayers(video);
     forceUnmutePlayer();
+    // Playing the song being skipped from would replay it (an ended video starts again at 0:00)
+    if (isStillOnPreviousTrack()) return;
     const state = getLivePlayerState();
     if (state === 1 && video && !video.paused) return;
     if (state === 3 && (!video || !video.paused || video.readyState < 2)) return;
@@ -855,6 +860,7 @@
   }
 
   function forceSeekToZero() {
+    if (isStillOnPreviousTrack()) return;
     try {
       const p = getLivePlayer();
       if (p && typeof p.seekTo === "function") {
@@ -885,6 +891,16 @@
       ["loadedmetadata", "loadeddata", "canplay", "playing", "seeked", "timeupdate"].forEach((evt) => {
         v.addEventListener(evt, onMediaTick, true);
       });
+      // Nothing can have played from 0:00 before the next song began loading, so a slow swap
+      // (e.g. WebView2) must not widen the window a resumed watch-history offset can hide in
+      v.addEventListener(
+        "loadstart",
+        () => {
+          const g = startZeroGuard;
+          if (g && !g.firstLoadAt) g.firstLoadAt = Date.now();
+        },
+        true
+      );
     } catch (_) {}
   }
 
@@ -915,7 +931,22 @@
       seeksDone: 0,
       lastSeekAt: 0
     };
+    skipOrigin = { token, beforeVid: beforeVid || null, targetVid, armedAt: now };
     ensureBridgeVideoZeroListeners();
+  }
+
+  // True while the player still holds the song RawShuffle is skipping away from. The URL can
+  // already show the next song, and 1.2s can pass, before the player swaps; rewinding or
+  // playing then replays the old song's opening before the next one starts.
+  function isStillOnPreviousTrack() {
+    const s = skipOrigin;
+    if (!s || s.token !== navAttemptToken || Date.now() - s.armedAt > 15000) return false;
+    // Automatic Song <-> Video counterpart swaps load a different id on purpose
+    if (startZeroGuard && startZeroGuard.token === s.token && startZeroGuard.swapStartedAt) return false;
+    const v = getMainVideoElement();
+    if (v && v.ended) return true;
+    if (!s.beforeVid || s.beforeVid === s.targetVid) return false;
+    return getLivePlayerVideoId() === s.beforeVid;
   }
 
   // Called whenever RawShuffle AUTOMATICALLY switches Song <-> Video on a freshly skipped track:
@@ -973,6 +1004,8 @@
       return false;
     }
     if (now - g.lastSeekAt < 140) return false;
+    // Wait for the next song: keep the guard armed without spending a seek on the old one
+    if (isStillOnPreviousTrack()) return false;
 
     ensureBridgeVideoZeroListeners();
     const curVid = getLivePlayerVideoId();
@@ -993,7 +1026,9 @@
     // Compute maximum legitimate timestamp achievable by normal playback from 0:00 since skip/swap:
     // - Legit playback from 0:00 stays well below maxLegitTime (zero false restarts!)
     // - Any resumed watch-history / cached OMV offset (e.g. 0:49, 0:15, 0:06) exceeds it and snaps to 0:00!
-    const elapsedSinceNav = Math.max(0, (now - g.startedAt) / 1000);
+    // - Counted from the first load after the skip when seen, else from the skip itself
+    const countFrom = g.firstLoadAt && g.firstLoadAt > g.startedAt ? g.firstLoadAt : g.startedAt;
+    const elapsedSinceNav = Math.max(0, (now - countFrom) / 1000);
     let maxLegitTime = Math.max(2.2, elapsedSinceNav + 1.8);
     if (g.swapStartedAt > 0) {
       const elapsedSinceSwap = Math.max(0, (now - g.swapStartedAt) / 1000);

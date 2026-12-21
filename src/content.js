@@ -2111,7 +2111,7 @@
         } else {
           steadyPlayingTicks = 0;
           lastCheckedTime = -1;
-          if (video.paused) {
+          if (video.paused && !isLeftoverSkippedTrack(video)) {
             try {
               window.postMessage({ type: "RAWSHUFFLE_FORCE_PLAY" }, window.location.origin);
             } catch (_) {}
@@ -2211,10 +2211,23 @@
     return Boolean(window.__rsUserPaused) || Date.now() - latestPause <= 900;
   }
 
+  // True while <video> still holds the song a skip is leaving: it has ended, or still sits in
+  // the last moments where the end-of-track skip paused it. A new track loads near 0:00, so
+  // playing or rewinding this element would only replay the old song (play() on an ended
+  // video starts it again from 0:00) until the slower SPA swap (e.g. WebView2) catches up.
+  function isLeftoverSkippedTrack(video) {
+    if (!video || !pendingAutoplay || pendingAutoplay.fromReload) return false;
+    if (Date.now() > pendingAutoplay.expiresAt) return false;
+    if (video.ended) return true;
+    const d = video.duration;
+    return Number.isFinite(d) && d > 3 && d - video.currentTime <= 1.5;
+  }
+
   function enforceTrackStartZeroOnVideo(video) {
     if (!settings.enabled || !video || !pendingAutoplay) return;
     if (pendingAutoplay.fromReload) return;
     if (!pendingAutoplay.navConfirmed) return;
+    if (isLeftoverSkippedTrack(video)) return;
     const now = Date.now();
     if (now > pendingAutoplay.expiresAt) return;
     if (now - lastManualSeekAt < 2500) return;
@@ -2337,7 +2350,7 @@
         const retryDelays = inBackgroundPauseWindow ? [60, 260, 680] : [160];
         retryDelays.forEach((delayMs) => {
           setTimeout(() => {
-            if (isUserPausedRecently() || !video.paused || video.ended) return;
+            if (isUserPausedRecently() || !video.paused || video.ended || isLeftoverSkippedTrack(video)) return;
             if (!inBackgroundPauseWindow && (!pendingAutoplay || Date.now() > pendingAutoplay.expiresAt)) return;
             ensureUnmuted();
             try {
