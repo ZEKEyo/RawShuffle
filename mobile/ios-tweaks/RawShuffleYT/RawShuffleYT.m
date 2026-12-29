@@ -677,6 +677,18 @@ static void rs_add_unique_vid(NSString *vid, NSMutableArray<NSString *> *vidsOut
     }
 }
 
+// First metadata row of a lockupMetadataViewModel is the channel / artist.
+static NSString *rs_lockup_artist(NSDictionary *lmeta) {
+    NSDictionary *cmeta = lmeta[@"metadata"];
+    NSDictionary *cmvm = [cmeta isKindOfClass:[NSDictionary class]] ? cmeta[@"contentMetadataViewModel"] : nil;
+    NSArray *rows = [cmvm isKindOfClass:[NSDictionary class]] ? cmvm[@"metadataRows"] : nil;
+    if (![rows isKindOfClass:[NSArray class]] || rows.count == 0) return @"";
+    NSDictionary *row0 = [rows[0] isKindOfClass:[NSDictionary class]] ? rows[0] : nil;
+    NSArray *parts = row0[@"metadataParts"];
+    if (![parts isKindOfClass:[NSArray class]] || parts.count == 0 || ![parts[0] isKindOfClass:[NSDictionary class]]) return @"";
+    return rs_json_text(parts[0][@"text"]);
+}
+
 static void rs_extract_browse_items_and_tokens(id node,
                                                NSString *targetPidNorm,
                                                NSMutableArray<NSString *> *vidsOut,
@@ -729,20 +741,29 @@ static void rs_extract_browse_items_and_tokens(id node,
             NSDictionary *lmeta = [meta isKindOfClass:[NSDictionary class]] ? meta[@"lockupMetadataViewModel"] : nil;
             if ([lmeta isKindOfClass:[NSDictionary class]]) {
                 NSString *title = rs_json_text(lmeta[@"title"]);
-                NSString *artist = @"";
-                NSDictionary *cmeta = lmeta[@"metadata"];
-                NSDictionary *cmvm = [cmeta isKindOfClass:[NSDictionary class]] ? cmeta[@"contentMetadataViewModel"] : nil;
-                NSArray *rows = [cmvm isKindOfClass:[NSDictionary class]] ? cmvm[@"metadataRows"] : nil;
-                if ([rows isKindOfClass:[NSArray class]] && rows.count > 0) {
-                    NSDictionary *row0 = [rows[0] isKindOfClass:[NSDictionary class]] ? rows[0] : nil;
-                    NSArray *parts = row0 ? row0[@"metadataParts"] : nil;
-                    if ([parts isKindOfClass:[NSArray class]] && parts.count > 0 && [parts[0] isKindOfClass:[NSDictionary class]]) {
-                        artist = rs_json_text(parts[0][@"text"]);
-                    }
-                }
+                NSString *artist = rs_lockup_artist(lmeta);
                 rs_store_track_meta(vid, title, artist, @"");
             }
         }
+    }
+
+    // Native iOS client rows (elementRenderer > videoWithContextModel): the video ID only appears in
+    // the tap command, so take it from the row's watch URL and read title/channel/duration here.
+    NSDictionary *vwc = dict[@"videoWithContextData"];
+    NSDictionary *vd = [vwc isKindOfClass:[NSDictionary class]] ? vwc[@"videoData"] : nil;
+    if ([vd isKindOfClass:[NSDictionary class]]) {
+        NSString *vid = rs_regex_group1(rs_json_text(vd[@"dragAndDropUrl"]), @"[?&]v=([0-9A-Za-z_-]{11})");
+        NSDictionary *lm = vd[@"lockupMetadata"];
+        NSDictionary *lmeta = [lm isKindOfClass:[NSDictionary class]] ? lm[@"lockupMetadataViewModel"] : nil;
+        NSDictionary *thumb = vd[@"thumbnail"];
+        NSString *title = @"";
+        NSString *artist = @"";
+        if ([lmeta isKindOfClass:[NSDictionary class]]) {
+            title = rs_json_text(lmeta[@"title"]);
+            artist = rs_lockup_artist(lmeta);
+        }
+        NSString *dur = [thumb isKindOfClass:[NSDictionary class]] ? rs_json_text(thumb[@"timestampText"]) : @"";
+        rs_store_track_meta(vid, title, artist, dur);
     }
 
     NSDictionary *we = dict[@"watchEndpoint"];
@@ -750,6 +771,8 @@ static void rs_extract_browse_items_and_tokens(id node,
         NSString *vid = we[@"videoId"];
         NSString *epid = we[@"playlistId"];
         if (rs_is_valid_yt_vid(vid)) {
+            // iOS watch endpoints also carry the title and channel directly.
+            rs_store_track_meta(vid, rs_json_text(we[@"videoTitle"]), rs_json_text(we[@"ownerDisplayName"]), @"");
             if (!targetPidNorm.length || !epid.length || [rs_normalize_pid(epid) isEqualToString:targetPidNorm]) {
                 rs_add_unique_vid(vid, vidsOut, seenVids);
             }
@@ -867,8 +890,14 @@ static NSArray<NSString *> *rs_run_browse_crawl(NSString *urlStr,
         }
     }
 
-    rs_yt_note([NSString stringWithFormat:@"FullIndex(%@): %lu vids across %lu pages (HTTP %ld)",
-                label, (unsigned long)vids.count, (unsigned long)pages, (long)status]);
+    NSUInteger titled = 0;
+    @synchronized(gStateLock) {
+        for (NSString *v in vids) {
+            if (gTrackMetaByVid[v][@"title"].length > 0) titled++;
+        }
+    }
+    rs_yt_note([NSString stringWithFormat:@"FullIndex(%@): %lu vids (%lu titled) across %lu pages (HTTP %ld)",
+                label, (unsigned long)vids.count, (unsigned long)titled, (unsigned long)pages, (long)status]);
     return vids;
 }
 
