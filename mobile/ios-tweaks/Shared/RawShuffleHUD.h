@@ -765,7 +765,7 @@ NS_ASSUME_NONNULL_BEGIN
                 if (error) {
                     [self showUpdateMessage:error.localizedDescription title:@"Update Failed" actionTitle:nil action:nil];
                 } else {
-                    [self showUpdateMessage:[NSString stringWithFormat:@"v%@ is installed. Fully close this app, then open it again from LiveContainer.", update.version]
+                    [self showUpdateMessage:[NSString stringWithFormat:@"v%@ is installed. Fully close this app, open LiveContainer itself, then tap this app in its list so the update gets signed. A Home Screen shortcut skips signing, so don't use one for this first launch.", update.version]
                                       title:@"Restart to Finish" actionTitle:nil action:nil];
                 }
             });
