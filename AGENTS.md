@@ -9,7 +9,7 @@ RawShuffle is a free, privacy-first, unbiased CSPRNG playlist shuffler for YouTu
 - `src/` — Shared browser extension source (`content.js`, `page-bridge.js`, `spotify-content.js`, `spotify-bridge.js`, `rng.js`, `hotkeys.js`, `playlist-search.js`, `background.js`, `popup/`)
 - `manifests/` — Target manifests (`manifest.chrome.json`, `manifest.firefox.json`, `manifest.safari.json`)
 - `scripts/build.js` — Builds `dist/chrome`, `dist/firefox`, and `dist/safari`
-- `scripts/build-ios-source.js` — Writes `livecontainer.json` (AltStore-format source for the iOS IPA); CI attaches it to each release
+- `scripts/build-ios-source.js` — Writes `livecontainer.json` (AltStore-format source for the iOS IPA, plus dylib versions and hashes for the tweaks' Check for Updates button); CI attaches it to each release
 - `userscript/RawShuffle.user.js` — Standalone iOS Safari / desktop userscript (keep synced with `mobile/android-app/app/src/main/assets/RawShuffle.user.js` and `mobile/ios-app/Resources/RawShuffle.user.js` when making shared changes)
 - `mobile/android-app/` — Kotlin Android standalone app
 - `mobile/ios-app/` — Swift iOS LiveContainer app (`project.yml`)

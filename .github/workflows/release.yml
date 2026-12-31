@@ -76,6 +76,7 @@ jobs:
         working-directory: mobile/ios-tweaks
         run: |
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          VERSION=$(node -p "require('../../package.json').version")
           mkdir -p dist
 
           xcrun --sdk iphoneos clang \
@@ -83,6 +84,7 @@ jobs:
             -isysroot "$SDK" \
             -miphoneos-version-min=15.0 \
             -fobjc-arc \
+            -DRS_VERSION="\"$VERSION\"" \
             -dynamiclib \
             -install_name @rpath/RawShuffleSpotify.dylib \
             -framework Foundation \
@@ -100,6 +102,7 @@ jobs:
             -isysroot "$SDK" \
             -miphoneos-version-min=15.0 \
             -fobjc-arc \
+            -DRS_VERSION="\"$VERSION\"" \
             -dynamiclib \
             -install_name @rpath/RawShuffleYT.dylib \
             -framework Foundation \
@@ -119,13 +122,20 @@ jobs:
           otool -L dist/RawShuffleSpotify.dylib
           otool -L dist/RawShuffleYT.dylib
 
+      - name: Test dylib updater
+        working-directory: mobile/ios-tweaks
+        run: |
+          clang -fobjc-arc -framework Foundation Tests/updater_test.m -o "$RUNNER_TEMP/updater_test"
+          mkdir -p "$RUNNER_TEMP/updater-scratch"
+          "$RUNNER_TEMP/updater_test" "$RUNNER_TEMP/updater-scratch"
+
       - name: Collect iOS artifacts
         run: |
           mkdir -p out-ios
           cp mobile/ios-app/RawShuffle-LiveContainer.ipa out-ios/
           cp mobile/ios-tweaks/dist/RawShuffleSpotify.dylib out-ios/
           cp mobile/ios-tweaks/dist/RawShuffleYT.dylib out-ios/
-          node scripts/build-ios-source.js out-ios/RawShuffle-LiveContainer.ipa out-ios/livecontainer.json
+          node scripts/build-ios-source.js out-ios/RawShuffle-LiveContainer.ipa out-ios/livecontainer.json out-ios/RawShuffleYT.dylib out-ios/RawShuffleSpotify.dylib
 
       - name: Upload iOS LiveContainer artifacts
         uses: actions/upload-artifact@v4

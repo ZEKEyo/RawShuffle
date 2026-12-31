@@ -21,4 +21,4 @@ A lightweight, native SwiftUI `WKWebView` player for **YouTube** and **YouTube M
    ```
 2. When a new version is out, tap **Install** on RawShuffle in that source.
 
-The URL always serves the newest release. Sources can only list apps, so the `.dylib` tweaks are updated [separately](../ios-tweaks/README.md#update-the-dylibs-with-a-shortcut).
+The URL always serves the newest release. Sources can only list apps, so the `.dylib` tweaks are updated [separately](../ios-tweaks/README.md#update-the-dylibs).

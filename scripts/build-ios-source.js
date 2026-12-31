@@ -1,12 +1,14 @@
 // Writes an AltStore-format source (used by LiveContainer, SideStore and AltStore) for the iOS app.
-// Usage: node scripts/build-ios-source.js <path-to-ipa> <output.json>
-// Sources can only list IPAs, so the .dylib tweaks are not included.
+// Usage: node scripts/build-ios-source.js <path-to-ipa> <output.json> [tweak.dylib ...]
+// Sources can only list IPAs. The extra "tweaks" key is ignored by those apps and read by the
+// dylibs' own Check for Updates button (mobile/ios-tweaks/Shared/RawShuffleUpdater.h).
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-const [ipaPath, outPath] = process.argv.slice(2);
+const [ipaPath, outPath, ...tweakPaths] = process.argv.slice(2);
 if (!ipaPath || !outPath) {
-  console.error('Usage: node scripts/build-ios-source.js <path-to-ipa> <output.json>');
+  console.error('Usage: node scripts/build-ios-source.js <path-to-ipa> <output.json> [tweak.dylib ...]');
   process.exit(1);
 }
 
@@ -57,7 +59,12 @@ const source = {
       appPermissions: { entitlements: [], privacy: {} }
     }
   ],
-  news: []
+  news: [],
+  tweaks: Object.fromEntries(tweakPaths.map((file) => [path.basename(file), {
+    version,
+    downloadURL: `${repo}/releases/download/v${version}/${path.basename(file)}`,
+    sha256: crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+  }]))
 };
 
 fs.writeFileSync(outPath, JSON.stringify(source, null, 2) + '\n');

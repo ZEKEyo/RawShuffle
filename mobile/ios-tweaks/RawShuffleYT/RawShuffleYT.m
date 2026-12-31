@@ -1897,7 +1897,7 @@ static NSString *rs_build_youtube_diagnostics(void) {
     }
 
     NSMutableString *out = [NSMutableString string];
-    [out appendFormat:@"=== RawShuffleYT v1.7.0 (Playlist Search + 0:00 Start + Header Sync) Diagnostics ===\n"];
+    [out appendFormat:@"=== RawShuffleYT v%s (Playlist Search + 0:00 Start + Header Sync) Diagnostics ===\n", RS_VERSION];
     [out appendFormat:@"App: %@ (v%@)\n", bid, ver];
     [out appendFormat:@"Enabled: %@ | ReduceRepeats: %@ | Random Jumps: %lu\n",
      s.enabled ? @"YES" : @"NO", s.reduceRepeats ? @"YES" : @"NO", (unsigned long)s.shuffleCount];

@@ -19,8 +19,11 @@ LiveContainer often fails to load standard jailbreak tweaks because of `/Library
    - Put **`RawShuffleYT.dylib`** in its own folder (e.g. `YouTubeTweaks`), then long-press **YouTube** in LiveContainer → **Settings → Tweak Folder** and select `YouTubeTweaks`.
 3. Launch Spotify or YouTube inside LiveContainer and tap the floating **`✓ RawShuffle`** pill to toggle settings or copy runtime diagnostics.
 
+## Update the Dylibs
+From v1.7.8 on, tap the RawShuffle pill and choose **Check for Updates**. If there is a new version, tap **Install**, fully close the app, then open it again from LiveContainer, which signs the new file. This also works for Shared Apps, whose tweak folder is hidden from Files. RawShuffle contacts GitHub only when you tap the button, and checks the file's SHA-256 before replacing anything.
+
 ## Update the Dylibs with a Shortcut
-LiveContainer sources can't deliver `.dylib` files. An iOS Shortcut can replace the file for you:
+For versions before v1.7.8, or as a fallback, an iOS Shortcut can replace the file. It can only reach Private Apps' tweak folders:
 1. In **Shortcuts**, create a shortcut with **Get Contents of URL**:
    ```
    https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffleYT.dylib

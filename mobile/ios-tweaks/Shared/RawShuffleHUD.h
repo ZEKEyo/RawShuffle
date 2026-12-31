@@ -4,6 +4,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #import "RawShuffleCore.h"
+#import "RawShuffleUpdater.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -602,9 +603,10 @@ NS_ASSUME_NONNULL_BEGIN
     RawShuffleSettings *s = [RawShuffleSettings shared];
     NSString *appVer = NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"] ?: @"?";
     NSString *extraStatus = self.statusLineBuilder ? self.statusLineBuilder() : @"";
-    NSString *msg = [NSString stringWithFormat:@"%@ v%@ · Hardware CSPRNG (SecRandomCopyBytes)%@\nHooks active: %lu · Random jumps/shuffles: %lu",
+    NSString *msg = [NSString stringWithFormat:@"%@ v%@ · RawShuffle v%s%@\nHooks active: %lu · Random jumps/shuffles: %lu",
                      self.appTag ?: @"RawShuffle",
                      appVer,
+                     RS_VERSION,
                      extraStatus.length ? [NSString stringWithFormat:@"\nPlaylist: %@", extraStatus] : @"",
                      (unsigned long)s.hookLog.count,
                      (unsigned long)s.shuffleCount];
@@ -678,6 +680,12 @@ NS_ASSUME_NONNULL_BEGIN
         [top presentViewController:ok animated:YES completion:nil];
     }]];
 
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Check for Updates"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(__unused UIAlertAction *a) {
+        [self checkForUpdates];
+    }]];
+
     [sheet addAction:[UIAlertAction actionWithTitle:@"Hide Floating Pill (Re-appears on Relaunch)"
                                               style:UIAlertActionStyleDestructive
                                             handler:^(__unused UIAlertAction *a) {
@@ -692,6 +700,77 @@ NS_ASSUME_NONNULL_BEGIN
     }
 
     [top presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)showUpdateMessage:(NSString *)message title:(NSString *)title actionTitle:(NSString * _Nullable)actionTitle action:(void (^ _Nullable)(void))action {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+    if (actionTitle && action) {
+        [alert addAction:[UIAlertAction actionWithTitle:actionTitle style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *a) { action(); }]];
+    }
+    [alert addAction:[UIAlertAction actionWithTitle:(action ? @"Not Now" : @"OK") style:UIAlertActionStyleCancel handler:nil]];
+    [[self topViewController] presentViewController:alert animated:YES completion:nil];
+}
+
+// Shows a button-less progress alert while work runs. work must call done exactly once, from any thread.
+- (void)runUpdateStep:(NSString *)title work:(void (^)(void (^done)(void (^next)(void))))work {
+    UIAlertController *busy = [UIAlertController alertControllerWithTitle:title message:nil preferredStyle:UIAlertControllerStyleAlert];
+    UIViewController *top = [self topViewController];
+    if (!top) return;
+    [top presentViewController:busy animated:YES completion:^{
+        work(^(void (^next)(void)) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [busy dismissViewControllerAnimated:YES completion:next];
+            });
+        });
+    }];
+}
+
+- (void)checkForUpdates {
+    NSString *assetName = [self.appTag isEqualToString:@"Spotify"] ? @"RawShuffleSpotify.dylib" : @"RawShuffleYT.dylib";
+    NSString *installed = @RS_VERSION;
+    NSString *path = rs_update_own_path();
+    if (!path) {
+        [self showUpdateMessage:@"RawShuffle could not find its own file, so it can't update itself here." title:@"Update Unavailable" actionTitle:nil action:nil];
+        return;
+    }
+
+    [self runUpdateStep:@"Checking for Updates…" work:^(void (^done)(void (^)(void))) {
+        rs_update_fetch_latest([NSURL URLWithString:RS_UPDATE_MANIFEST_URL], assetName, ^(RawShuffleUpdate * _Nullable update, NSError * _Nullable error) {
+            done(^{
+                if (!update) {
+                    [self showUpdateMessage:error.localizedDescription ?: @"Unknown error." title:@"Update Check Failed" actionTitle:nil action:nil];
+                } else if (rs_update_is_newer(update.version, installed)) {
+                    [self showUpdateMessage:[NSString stringWithFormat:@"You have v%@. Install v%@?", installed, update.version]
+                                      title:@"Update Available"
+                                actionTitle:@"Install"
+                                     action:^{ [self installUpdate:update atPath:path]; }];
+                } else if ([update.version isEqualToString:installed]) {
+                    [self showUpdateMessage:[NSString stringWithFormat:@"v%@ is the latest version.", installed]
+                                      title:@"Up to Date"
+                                actionTitle:@"Reinstall"
+                                     action:^{ [self installUpdate:update atPath:path]; }];
+                } else {
+                    [self showUpdateMessage:[NSString stringWithFormat:@"You have v%@, which is newer than the latest release (v%@).", installed, update.version]
+                                      title:@"Up to Date" actionTitle:nil action:nil];
+                }
+            });
+        });
+    }];
+}
+
+- (void)installUpdate:(RawShuffleUpdate *)update atPath:(NSString *)path {
+    [self runUpdateStep:@"Installing…" work:^(void (^done)(void (^)(void))) {
+        rs_update_install(update, path, ^(NSError * _Nullable error) {
+            done(^{
+                if (error) {
+                    [self showUpdateMessage:error.localizedDescription title:@"Update Failed" actionTitle:nil action:nil];
+                } else {
+                    [self showUpdateMessage:[NSString stringWithFormat:@"v%@ is installed. Fully close this app, then open it again from LiveContainer.", update.version]
+                                      title:@"Restart to Finish" actionTitle:nil action:nil];
+                }
+            });
+        });
+    }];
 }
 
 @end
