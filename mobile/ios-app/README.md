@@ -13,3 +13,12 @@ A lightweight, native SwiftUI `WKWebView` player for **YouTube** and **YouTube M
 ## How to Install (No Mac Required)
 1. Download **`RawShuffle-LiveContainer.ipa`** from the [RawShuffle Releases page](https://github.com/ZEKEyo/RawShuffle/releases/latest) (or run **Actions → Build & Release RawShuffle (All Platforms)** manually).
 2. Import **`RawShuffle-LiveContainer.ipa`** into **LiveContainer** (`+` icon) and launch.
+
+## Easy Updates (LiveContainer Source)
+1. In LiveContainer, open the **Sources** tab and add this URL:
+   ```
+   https://github.com/ZEKEyo/RawShuffle/releases/latest/download/livecontainer.json
+   ```
+2. When a new version is out, tap **Install** on RawShuffle in that source.
+
+The URL always serves the newest release. Sources can only list apps, so the `.dylib` tweaks are updated [separately](../ios-tweaks/README.md#update-the-dylibs-with-a-shortcut).

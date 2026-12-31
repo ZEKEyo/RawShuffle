@@ -125,6 +125,7 @@ jobs:
           cp mobile/ios-app/RawShuffle-LiveContainer.ipa out-ios/
           cp mobile/ios-tweaks/dist/RawShuffleSpotify.dylib out-ios/
           cp mobile/ios-tweaks/dist/RawShuffleYT.dylib out-ios/
+          node scripts/build-ios-source.js out-ios/RawShuffle-LiveContainer.ipa out-ios/livecontainer.json
 
       - name: Upload iOS LiveContainer artifacts
         uses: actions/upload-artifact@v4

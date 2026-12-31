@@ -18,3 +18,14 @@ LiveContainer often fails to load standard jailbreak tweaks because of `/Library
    - Put **`RawShuffleSpotify.dylib`** in its own folder (e.g. `SpotifyTweaks`), then long-press **EeveeSpotifyReincarnated** in LiveContainer → **Settings → Tweak Folder** and select `SpotifyTweaks`.
    - Put **`RawShuffleYT.dylib`** in its own folder (e.g. `YouTubeTweaks`), then long-press **YouTube** in LiveContainer → **Settings → Tweak Folder** and select `YouTubeTweaks`.
 3. Launch Spotify or YouTube inside LiveContainer and tap the floating **`✓ RawShuffle`** pill to toggle settings or copy runtime diagnostics.
+
+## Update the Dylibs with a Shortcut
+LiveContainer sources can't deliver `.dylib` files. An iOS Shortcut can replace the file for you:
+1. In **Shortcuts**, create a shortcut with **Get Contents of URL**:
+   ```
+   https://github.com/ZEKEyo/RawShuffle/releases/latest/download/RawShuffleYT.dylib
+   ```
+2. Add **Save File**. Turn off **Ask Where to Save**, choose your tweak folder (e.g. `On My iPhone → LiveContainer → Tweaks → YouTubeTweaks`), set the subpath to `RawShuffleYT.dylib`, and turn on **Overwrite If File Exists**.
+3. Fully close YouTube, run the shortcut, then launch YouTube from LiveContainer, which signs the new file before starting the app.
+
+For Spotify, use `RawShuffleSpotify.dylib` and its own tweak folder.
