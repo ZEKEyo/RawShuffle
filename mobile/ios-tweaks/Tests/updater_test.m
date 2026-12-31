@@ -46,8 +46,8 @@ int main(int argc, const char **argv) {
 
         check([rs_update_sha256([@"abc" dataUsingEncoding:NSUTF8StringEncoding]) isEqualToString:@"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"], @"sha256 known value");
         check(rs_update_is_newer(@"1.7.10", @"1.7.9"), @"1.7.10 is newer than 1.7.9");
-        check(!rs_update_is_newer(@"1.7.8", @"1.7.8"), @"same version is not newer");
-        check(!rs_update_is_newer(@"1.7.8", @"1.8.0"), @"older release is not newer");
+        check(!rs_update_is_newer(@"1.7.9", @"1.7.9"), @"same version is not newer");
+        check(!rs_update_is_newer(@"1.7.9", @"1.8.0"), @"older release is not newer");
 
         NSError *err = nil;
         check(!fetch(manifestURL, @"Missing.dylib", &err) && err, @"missing entry reports an error");
